@@ -37,6 +37,7 @@
 #include "nigiri/timetable.h"
 #include "nigiri/types.h"
 
+#include "motis/busz/map_fix.h"
 #include "motis/data.h"
 #include "motis/journey_to_response.h"
 #include "motis/parse_location.h"
@@ -61,6 +62,7 @@ namespace motis {
 struct stop_pair {
   n::rt::run r_;
   n::stop_idx_t from_{}, to_{};
+  busz::fix const* fix_{nullptr};  // busz: drawn from its vehicle's fix
 };
 
 int min_zoom_level(n::clasz const clasz, float const distance) {
@@ -351,7 +353,8 @@ api::trips_response get_trains(tag_lookup const& tags,
                                railviz_static_index::impl const& static_index,
                                railviz_rt_index::impl const& rt_index,
                                api::trips_params const& query,
-                               unsigned const api_version) {
+                               unsigned const api_version,
+                               busz::vehicles const* vehicles) {
   // Parse query.
   auto const zoom_level = static_cast<int>(query.zoom_);
   auto const min = parse_location(query.min_);
@@ -390,6 +393,13 @@ api::trips_response get_trains(tag_lookup const& tags,
     }
   }
 
+  // busz: runs with a fresh fix are drawn from it.
+  auto const fixes =
+      vehicles == nullptr
+          ? std::deque<busz::fix>{}
+          : busz::apply_fixes(tt, rtt, shapes, *vehicles, time_interval, area,
+                              runs);
+
   auto const precision = static_cast<std::int8_t>(query.precision_);
   utl::verify<net::bad_request_exception>(
       precision >= 0 && precision < 7,
@@ -403,11 +413,20 @@ api::trips_response get_trains(tag_lookup const& tags,
       auto const from = fr[r.from_];
       auto const to = fr[r.to_];
 
-      fr.for_each_shape_point(shapes,
-                              {r.from_, static_cast<n::stop_idx_t>(r.to_ + 1U)},
-                              [&](auto&& p) { enc.push_nonzero_diff(p, 2); });
+      // busz: the stretch its vehicle is on is drawn from the fix.
+      auto const from_stop =
+          static_cast<n::stop_idx_t>(r.r_.stop_range_.from_ + r.from_);
+      if (r.fix_ != nullptr && from_stop == r.fix_->current_.from_) {
+        for (auto const& p : r.fix_->points_) {
+          enc.push_nonzero_diff(p, 2);
+        }
+      } else {
+        fr.for_each_shape_point(
+            shapes, {r.from_, static_cast<n::stop_idx_t>(r.to_ + 1U)},
+            [&](auto&& p) { enc.push_nonzero_diff(p, 2); });
+      }
 
-      return {
+      auto segment = api::TripSegment{
           .trips_ = {api::TripInfo{
               .tripId_ = tags.id(tt, from, n::event_type::kDep),
               .routeShortName_ =
@@ -441,6 +460,10 @@ api::trips_response get_trains(tag_lookup const& tags,
           .realTime_ = from.has_rt_data(n::event_type::kDep) ||
                        to.has_rt_data(n::event_type::kArr),
           .polyline_ = std::move(enc.buf_)};
+      if (r.fix_ != nullptr) {
+        busz::draw_from(*r.fix_, from_stop, segment);
+      }
+      return segment;
     });
   });
 }

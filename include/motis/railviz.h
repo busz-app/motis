@@ -24,6 +24,11 @@ struct railviz_rt_index {
   std::unique_ptr<impl> impl_;
 };
 
+namespace busz {
+struct vehicles;
+}
+
+// busz: with vehicles, a run with a fresh fix is drawn from it.
 api::trips_response get_trains(tag_lookup const&,
                                nigiri::timetable const&,
                                nigiri::rt_timetable const*,
@@ -36,7 +41,8 @@ api::trips_response get_trains(tag_lookup const&,
                                railviz_static_index::impl const&,
                                railviz_rt_index::impl const&,
                                api::trips_params const&,
-                               unsigned api_version);
+                               unsigned api_version,
+                               busz::vehicles const* = nullptr);
 
 api::routes_response get_routes(tag_lookup const&,
                                 nigiri::timetable const&,

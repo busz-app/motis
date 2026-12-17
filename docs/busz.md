@@ -59,3 +59,10 @@ timetable:
   feed names, if any.
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
   fresh position.
+- `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the
+  vehicle is on starts at the fix, at the fix's time to the second, and
+  arrives at the next stop no sooner than the rest of the way allows. The
+  stretches it has passed are left out, and later ones start no sooner than
+  the one before them ends, so a vehicle is never drawn twice. The stretch
+  is the one whose shape passes nearest the fix (within 30 m of nearest),
+  of those the closest in time; by time alone off the shape (150 m).

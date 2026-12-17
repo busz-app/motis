@@ -4,6 +4,8 @@
 
 #include "utl/init_from.h"
 
+#include "geo/polyline_format.h"
+
 #ifdef NO_DATA
 #undef NO_DATA
 #endif
@@ -18,8 +20,10 @@
 #include "motis/busz/vehicles.h"
 #include "motis/config.h"
 #include "motis/data.h"
+#include "motis/endpoints/map/trips.h"
 #include "motis/endpoints/trip.h"
 #include "motis/import.h"
+#include "motis/railviz.h"
 
 using namespace std::chrono_literals;
 using namespace date;
@@ -143,6 +147,11 @@ TEST(busz, vehicles) {
         false);
   }
   {
+    // Out of service, but naming its route.
+    auto& v = add_vehicle(vp, "402", 46.0705, 18.2005, at(10, 4));
+    v.mutable_trip()->set_route_id("R2");
+  }
+  {
     // Last heard of five minutes ago.
     add_vehicle(vp, "500", 46.0660, 18.2100, at(9, 59));
   }
@@ -151,7 +160,7 @@ TEST(busz, vehicles) {
   vehicles->add(*d.tt_, *d.rt_->rtt_, n::source_idx_t{0}, "tuke", vp,
                 at(10, 4, 30), 120s);
   vehicles->finish();
-  ASSERT_EQ(2U, vehicles->size());
+  ASSERT_EQ(3U, vehicles->size());
   d.rt_->vehicles_ = std::move(vehicles);
 
   auto const vehicles_ep = utl::init_from<motis::busz::ep::vehicles>(d).value();
@@ -190,12 +199,23 @@ TEST(busz, vehicles) {
                       .size());
     auto const res = vehicles_ep(
         "?min=46.0,18.1&max=46.1,18.3&zoom=15&outOfServiceZoom=15");
-    ASSERT_EQ(2U, res.size());
+    ASSERT_EQ(3U, res.size());
     auto const parked = std::ranges::find(res, std::string{"tuke_401"},
                                           &api::BuszVehicle::id_);
     ASSERT_NE(end(res), parked);
     EXPECT_FALSE(parked->inService_);
     EXPECT_FALSE(parked->tripId_.has_value());
+    EXPECT_FALSE(parked->routeId_.has_value());
+
+    auto const on_route = std::ranges::find(res, std::string{"tuke_402"},
+                                            &api::BuszVehicle::id_);
+    ASSERT_NE(end(res), on_route);
+    EXPECT_FALSE(on_route->inService_);
+    EXPECT_FALSE(on_route->tripId_.has_value());
+    EXPECT_EQ("tuke_R2", on_route->routeId_);
+    EXPECT_EQ("2", on_route->routeShortName_);
+    EXPECT_EQ("0055a5", on_route->routeColor_);
+    EXPECT_EQ(3, on_route->vehicleType_);
   }
 
   {
@@ -211,4 +231,72 @@ TEST(busz, vehicles) {
     ASSERT_TRUE(res.legs_[0].vehicle_.has_value());
     EXPECT_EQ("tuke_312", res.legs_[0].vehicle_->id_);
   }
+
+  {
+    // The map draws T1 from its fix, at the fix's time, to Mecsek Áruház,
+    // and no longer from Uránváros, which it has left.
+    d.rt_->railviz_rt_ =
+        std::make_unique<railviz_rt_index>(*d.tt_, *d.rt_->rtt_);
+    auto const trips_ep = utl::init_from<ep::trips>(d).value();
+    auto const segments = trips_ep(
+        "/api/v5/map/trips?zoom=18&min=46.0,18.1&max=46.1,18.3"
+        "&startTime=2026-12-17T09:00:00Z&endTime=2026-12-17T09:30:00Z"
+        "&precision=6");
+    auto drawn = std::vector<std::string>{};
+    for (auto const& s : segments) {
+      drawn.push_back(fmt::format(
+          "{} -> {}: {:%H:%M:%S}-{:%H:%M:%S}", s.from_.name_, s.to_.name_,
+          std::chrono::sys_seconds{s.departure_},
+          std::chrono::sys_seconds{s.arrival_}));
+    }
+    std::ranges::sort(drawn);
+    EXPECT_EQ((std::vector<std::string>{
+                  "Mecsek Áruház -> Főpályaudvar: 09:08:00-09:18:00",
+                  "Uránváros -> Mecsek Áruház: 09:04:00-09:08:00"}),
+              drawn);
+
+    auto const from_fix = std::ranges::find(segments, std::string{"Uránváros"},
+                                            [](api::TripSegment const& s) {
+                                              return s.from_.name_;
+                                            });
+    ASSERT_NE(end(segments), from_fix);
+    auto const line = geo::decode_polyline<6>(from_fix->polyline_);
+    ASSERT_GE(line.size(), 2U);
+    EXPECT_NEAR(46.0655, line.front().lat_, 1e-4);
+    EXPECT_NEAR(18.1930, line.front().lng_, 1e-4);
+    EXPECT_NEAR(46.0652, line.back().lat_, 1e-4);
+    EXPECT_NEAR(18.1985, line.back().lng_, 1e-4);
+    EXPECT_TRUE(from_fix->realTime_);
+
+    // Seen short of Mecsek Áruház after it was due to leave it: drawn
+    // reaching the stop first, and leaving it only then, so never twice.
+    auto late = message(at(10, 8, 30));
+    {
+      auto& v = add_vehicle(late, "312", 46.0653, 18.1975, at(10, 8, 30));
+      v.mutable_trip()->set_trip_id("T1");
+      v.mutable_trip()->set_start_date("20261217");
+    }
+    auto late_vehicles = std::make_unique<motis::busz::vehicles>();
+    late_vehicles->add(*d.tt_, *d.rt_->rtt_, n::source_idx_t{0}, "tuke", late,
+                       at(10, 8, 40), 120s);
+    late_vehicles->finish();
+    d.rt_->vehicles_ = std::move(late_vehicles);
+
+    auto const later = trips_ep(
+        "/api/v5/map/trips?zoom=18&min=46.0,18.1&max=46.1,18.3"
+        "&startTime=2026-12-17T09:00:00Z&endTime=2026-12-17T09:30:00Z"
+        "&precision=6");
+    ASSERT_EQ(2U, later.size());
+    auto const& to_b = later[0].to_.name_ == "Mecsek Áruház" ? later[0] : later[1];
+    auto const& to_c = later[0].to_.name_ == "Mecsek Áruház" ? later[1] : later[0];
+    EXPECT_EQ("Főpályaudvar", to_c.to_.name_);
+    auto const fix_time = std::chrono::sys_seconds{to_b.departure_};
+    auto const reach_b = std::chrono::sys_seconds{to_b.arrival_};
+    EXPECT_EQ(at(10, 8, 30), fix_time);
+    EXPECT_GT(reach_b, at(10, 8, 30));  // due at 10:08, but not there yet
+    EXPECT_LT(reach_b, at(10, 9, 30));
+    EXPECT_EQ(reach_b, std::chrono::sys_seconds{to_c.departure_});
+    EXPECT_EQ(10min, std::chrono::sys_seconds{to_c.arrival_} - reach_b);
+  }
+
 }
