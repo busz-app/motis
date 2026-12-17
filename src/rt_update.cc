@@ -21,6 +21,7 @@
 #include "nigiri/routing/gpu/raptor.h"
 #endif
 
+#include "motis/busz/feed_cache.h"
 #include "motis/config.h"
 #include "motis/data.h"
 #include "motis/elevators/update_elevators.h"
@@ -74,6 +75,7 @@ struct gtfs_rt_endpoint {
   n::source_idx_t src_;
   std::string tag_;
   gtfsrt_metrics metrics_;
+  std::shared_ptr<busz::feed_cache> cache_;  // busz: per-feed intervals
 };
 
 struct auser_endpoint {
@@ -113,7 +115,10 @@ endpoints_t make_endpoints(config const& c, data& d) {
         switch (ep.protocol_) {
           case config::timetable::dataset::rt::protocol::gtfsrt:
             endpoints.push_back(gtfs_rt_endpoint{
-                ep, src, tag, gtfsrt_metrics{tag, metric_families}});
+                ep, src, tag, gtfsrt_metrics{tag, metric_families},
+                std::make_shared<busz::feed_cache>(busz::feed_cache{
+                    .interval_ = std::chrono::seconds{ep.update_interval_.value_or(
+                        c.timetable_->update_interval_)}})});
             break;
           case config::timetable::dataset::rt::protocol::siri_json:
           case config::timetable::dataset::rt::protocol::siri: [[fallthrough]];
@@ -179,10 +184,23 @@ void apply_canned(data& d, endpoints_t const& endpoints, n::rt_timetable& rtt) {
   }
 }
 
+// busz: the rounds run at the shortest of the feeds' intervals.
+std::chrono::seconds round_interval(config const& c,
+                                    endpoints_t const& endpoints) {
+  auto round = std::chrono::seconds{c.timetable_->update_interval_};
+  for (auto const& ep : endpoints) {
+    if (auto const* g = std::get_if<gtfs_rt_endpoint>(&ep); g != nullptr) {
+      round = std::min(round, g->cache_->interval_);
+    }
+  }
+  return round;
+}
+
 awaitable<void> update_rt(config const& c,
                           data& d,
                           bool const dump_rt,
-                          endpoints_t const& endpoints) {
+                          endpoints_t const& endpoints,
+                          std::chrono::seconds const round) {
   auto executor = co_await asio::this_coro::executor;
   // Create new real-time timetable.
   auto const today = std::chrono::time_point_cast<date::days>(
@@ -210,26 +228,44 @@ awaitable<void> update_rt(config const& c,
                 co_await std::visit(
                     utl::overloaded{
                         [&](gtfs_rt_endpoint const& g) -> awaitable<void> {
-                          g.metrics_.updates_requested_.Increment();
-                          try {
-                            auto const res = co_await http_GET(
-                                boost::urls::url{g.ep_.url_},
-                                g.ep_.headers_.value_or(headers_t{}), timeout);
-                            auto const body = get_http_body(res);
-                            if (dump_rt) {
-                              std::ofstream{get_dump_path(g)}.write(
-                                  body.c_str(), static_cast<long>(body.size()));
+                          // busz: a feed that isn't due this round is
+                          // applied again from its last body, and a failed
+                          // fetch falls back to it while it is fresh.
+                          auto const now = busz::feed_cache::clock::now();
+                          auto body = std::optional<std::string>{};
+                          if (!g.cache_->due(now, round)) {
+                            body = g.cache_->body_;
+                          } else {
+                            g.metrics_.updates_requested_.Increment();
+                            try {
+                              auto const res = co_await http_GET(
+                                  boost::urls::url{g.ep_.url_},
+                                  g.ep_.headers_.value_or(headers_t{}),
+                                  timeout);
+                              body = get_http_body(res);
+                              if (dump_rt) {
+                                std::ofstream{get_dump_path(g)}.write(
+                                    body->c_str(),
+                                    static_cast<long>(body->size()));
+                              }
+                              g.cache_->store(now, *body);
+                            } catch (std::exception const& e) {
+                              g.metrics_.updates_error_.Increment();
+                              body = g.cache_->fallback(now);
+                              n::log(n::log_lvl::error, "motis.rt",
+                                     "RT FETCH ERROR: tag={}, error={}{}",
+                                     g.tag_, e.what(),
+                                     body.has_value() ? ", applying the last body"
+                                                      : "");
                             }
-                            ret = n::rt::gtfsrt_update_buf(*d.tt_, *rtt, g.src_,
-                                                           g.tag_, body);
-                          } catch (std::exception const& e) {
-                            g.metrics_.updates_error_.Increment();
-                            n::log(n::log_lvl::error, "motis.rt",
-                                   "RT FETCH ERROR: tag={}, error={}", g.tag_,
-                                   e.what());
+                          }
+                          if (!body.has_value()) {
                             ret = n::rt::statistics{.parser_error_ = true,
                                                     .no_header_ = true};
+                            co_return;
                           }
+                          ret = n::rt::gtfsrt_update_buf(*d.tt_, *rtt, g.src_,
+                                                         g.tag_, *body);
                         },
                         [&](auser_endpoint const& a) -> awaitable<void> {
                           a.metrics_.updates_requested_.Increment();
@@ -376,10 +412,11 @@ void run_rt_update(boost::asio::io_context& ioc, config const& c, data& d) {
         auto executor = co_await asio::this_coro::executor;
 
         auto const endpoints = make_endpoints(c, d);
+        auto const round = round_interval(c, endpoints);
 
-        co_await repeat(std::chrono::seconds{c.timetable_->update_interval_},
-                        "rt update",
-                        [&] { return update_rt(c, d, dump_rt, endpoints); });
+        co_await repeat(round, "rt update", [&] {
+          return update_rt(c, d, dump_rt, endpoints, round);
+        });
       },
       boost::asio::detached);
 }

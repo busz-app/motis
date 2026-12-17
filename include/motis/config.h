@@ -77,6 +77,10 @@ struct config {
 
         enum struct protocol { gtfsrt, auser, siri, siri_json };
         protocol protocol_{protocol::gtfsrt};
+
+        // busz: seconds between fetches of this feed; the timetable's
+        // update_interval when unset. Rounds run at the shortest interval.
+        std::optional<unsigned> update_interval_{};
       };
 
       bool operator==(dataset const&) const = default;
