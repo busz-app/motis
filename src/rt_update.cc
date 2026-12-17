@@ -22,6 +22,7 @@
 #endif
 
 #include "motis/busz/feed_cache.h"
+#include "motis/busz/vehicles.h"
 #include "motis/config.h"
 #include "motis/data.h"
 #include "motis/elevators/update_elevators.h"
@@ -213,6 +214,11 @@ awaitable<void> update_rt(config const& c,
   // Schedule updates for each real-time endpoint.
   auto const timeout = std::chrono::seconds{c.timetable_->http_timeout_};
 
+  // busz: each GTFS-RT feed's parsed message, read again for its vehicles
+  // once the round's trip updates are all applied.
+  auto messages = std::vector<std::unique_ptr<transit_realtime::FeedMessage>>(
+      endpoints.size());
+
   if (c.timetable_->canned_rt_) {
     apply_canned(d, endpoints, *rtt);
   } else if (!endpoints.empty()) {
@@ -264,8 +270,12 @@ awaitable<void> update_rt(config const& c,
                                                     .no_header_ = true};
                             co_return;
                           }
-                          ret = n::rt::gtfsrt_update_buf(*d.tt_, *rtt, g.src_,
-                                                         g.tag_, *body);
+                          auto& msg = messages[static_cast<std::size_t>(
+                              &x - endpoints.data())];
+                          msg = std::make_unique<
+                              transit_realtime::FeedMessage>();
+                          ret = n::rt::gtfsrt_update_buf(
+                              *d.tt_, *rtt, g.src_, g.tag_, *body, *msg);
                         },
                         [&](auser_endpoint const& a) -> awaitable<void> {
                           a.metrics_.updates_requested_.Increment();
@@ -357,6 +367,22 @@ awaitable<void> update_rt(config const& c,
     }
   }
 
+  // busz: the vehicles, resolved against the round's realtime timetable.
+  auto vehicles = std::make_unique<busz::vehicles>();
+  {
+    auto const now = std::chrono::time_point_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now());
+    auto const max_age =
+        std::chrono::seconds{c.timetable_->vehicle_max_age_.value_or(120U)};
+    for (auto const [ep, msg] : utl::zip(endpoints, messages)) {
+      if (auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
+          g != nullptr && msg != nullptr) {
+        vehicles->add(*d.tt_, *rtt, g->src_, g->tag_, *msg, now, max_age);
+      }
+    }
+    vehicles->finish();
+  }
+
   // Update lbs.
   rtt->update_lbs(*d.tt_);
 
@@ -379,6 +405,7 @@ awaitable<void> update_rt(config const& c,
   upload_gpu_rtt(d, *rtt);
   auto new_rt = std::make_shared<rt>(std::move(rtt), std::move(elevators),
                                      std::move(railviz_rt));
+  new_rt->vehicles_ = std::move(vehicles);
   std::atomic_store(&d.rt_, std::move(new_rt));
 
   d.metrics_->last_update_rt_.SetToCurrentTime();

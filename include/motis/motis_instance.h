@@ -23,6 +23,7 @@
 #include "motis/endpoints/map/routes.h"
 #include "motis/endpoints/map/shapes_debug.h"
 #include "motis/endpoints/map/stops.h"
+#include "motis/busz/endpoints/vehicles.h"
 #include "motis/endpoints/map/trips.h"
 #include "motis/endpoints/matches.h"
 #include "motis/endpoints/mcp.h"
@@ -146,6 +147,9 @@ struct motis_instance {
     POST<ep::one_to_many_post>("/api/v1/one-to-many", d);
     POST<ep::refresh_itinerary_post>("/api/v6/refresh-itinerary", d);
     POST<ep::routing_post>("/api/v6/plan", d);
+
+    // busz: our own paths.
+    GET<busz::ep::vehicles>("/api/busz/vehicles", d);
 
     if (!c.requires_rt_timetable_updates()) {
       // Elevator updates are not compatible with RT-updates.

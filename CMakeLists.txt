@@ -136,6 +136,9 @@ add_library(itinerary-id-proto
 target_compile_features(itinerary-id-proto PUBLIC cxx_std_23)
 target_link_libraries(itinerary-id-proto protobuf::libprotobuf)
 
+# --- BUSZ ---
+include(cmake/busz.cmake)
+
 
 # --- LIB ---
 file(GLOB_RECURSE motislib-files src/*.cc)
@@ -153,6 +156,7 @@ target_link_libraries(motislib
     boost-json
     motis-api
     itinerary-id-proto
+    busz-proto
     reflectcpp
     web-server
     tiles

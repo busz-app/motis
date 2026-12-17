@@ -57,6 +57,10 @@ struct gpu_search_pool {
 };
 #endif
 
+namespace busz {
+struct vehicles;
+}  // namespace busz
+
 struct rt {
   rt();
   rt(ptr<nigiri::rt_timetable>&&, ptr<elevators>&&, ptr<railviz_rt_index>&&);
@@ -64,6 +68,7 @@ struct rt {
   ptr<nigiri::rt_timetable> rtt_;
   ptr<railviz_rt_index> railviz_rt_;
   ptr<elevators> e_;
+  ptr<busz::vehicles> vehicles_;  // busz: null until the first update
 };
 
 struct data {

@@ -1,5 +1,8 @@
 #include "motis/endpoints/trip.h"
 
+#include "motis/busz/vehicle_api.h"
+#include "motis/busz/vehicles.h"
+
 #include <chrono>
 
 #include "net/not_found_exception.h"
@@ -44,7 +47,7 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
   auto blocked = osr::bitvec<osr::node_idx_t>{};
   auto gbfs_rd = gbfs::gbfs_routing_data{};
 
-  return journey_to_response(
+  auto itinerary = journey_to_response(
       w_, l_, pl_, tt_, tags_, nullptr, nullptr, rtt, matches_, nullptr,
       shapes_, gbfs_rd, ae_, tz_,
       {.legs_ = {n::routing::journey::leg{
@@ -66,6 +69,15 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
       query.detailedLegs_, false, query.withScheduledSkippedStops_,
       config_.timetable_.value().max_matching_distance_, kMaxMatchingDistance,
       api_version, false, false, query.language_);
+
+  // busz: the vehicle running the trip, while its position is fresh.
+  if (rt->vehicles_ != nullptr && !itinerary.legs_.empty()) {
+    if (auto const* v = rt->vehicles_->for_run(r); v != nullptr) {
+      itinerary.legs_.front().vehicle_ =
+          busz::to_api(*v, tt_, rtt, tags_, query.language_);
+    }
+  }
+  return itinerary;
 }
 
 }  // namespace motis::ep

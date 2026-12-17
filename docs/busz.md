@@ -1,8 +1,9 @@
 # busz.app's changes
 
 This fork serves busz.app. Our code lives in `src/busz/`,
-`include/motis/busz/` and `test/busz/`.
-Changes to upstream files are small hooks marked `busz:`.
+`include/motis/busz/`, `test/busz/`, `proto/` and `cmake/busz.cmake`.
+Changes to upstream files are small hooks marked `busz:`. Our API paths sit
+under `/api/busz/` in `openapi.yaml`, between `# --- busz` markers.
 
 ## Building
 
@@ -22,6 +23,7 @@ cd .. && build/motis-test --gtest_filter='busz.*'
 ```yaml
 timetable:
   update_interval: 15          # the default for every feed
+  vehicle_max_age: 120         # seconds a reported position is kept (default 120)
   datasets:
     tuke:
       path: tuke.zip
@@ -40,3 +42,20 @@ timetable:
   feed's intervals.
   VDV AUS and SIRI feeds, which have no interval of their own, are fetched
   every round.
+- **Vehicle positions.** Any GTFS-RT feed's `vehicle` entities are read once
+  the round's trip updates are applied, each resolved to its run like a
+  trip update's descriptor. rttransit's `busz.VehicleDescriptor` extension
+  (`proto/busz.proto`, kept identical to rttransit's copy) adds the model,
+  air conditioning, detours, service state and how the trip was assigned.
+  Nigiri's own vehicle-position mode, which infers delays from positions,
+  stays off: rttransit sends trip updates.
+
+## API
+
+- `GET /api/busz/vehicles?min=&max=[&zoom=&outOfServiceZoom=]` lists the
+  vehicles in a box, each with its trip's id, route, colours, mode, agency,
+  headsign at its next stop and delay. Vehicles out of service come back
+  only when `zoom` is at least `outOfServiceZoom`; they keep the route their
+  feed names, if any.
+- `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
+  fresh position.

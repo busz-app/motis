@@ -143,6 +143,9 @@ struct config {
     unsigned link_stop_distance_{100U};
     unsigned update_interval_{60};
     unsigned http_timeout_{30};
+    // busz: seconds after which a vehicle's reported position is dropped;
+    // 120 when unset.
+    std::optional<unsigned> vehicle_max_age_{};
     bool canned_rt_{false};
     bool incremental_rt_update_{false};
     bool extend_missing_footpaths_{false};

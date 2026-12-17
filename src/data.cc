@@ -1,5 +1,7 @@
 #include "motis/data.h"
 
+#include "motis/busz/vehicles.h"
+
 #include <filesystem>
 #include <future>
 #include <iostream>

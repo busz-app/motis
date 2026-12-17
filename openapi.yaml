@@ -3816,6 +3816,85 @@ paths:
                     items:
                       $ref: '#/components/schemas/Transfer'
 
+  # --- busz: our own paths -------------------------------------------------
+
+  /api/busz/vehicles:
+    get:
+      tags:
+        - busz
+      summary: Vehicles in a map section, as their realtime feeds place them
+      description: |
+        Every vehicle a dataset's VehiclePositions feed reports within the
+        box, with what the map needs to draw and label it without a second
+        request. A vehicle running a trip carries the trip's id, route,
+        colours, mode, agency, headsign and delay. Vehicles out of service
+        (no trip, `inService: false`) are only returned from the zoom level
+        `outOfServiceZoom` names.
+
+        A position is dropped once it is older than the timetable's
+        `vehicle_max_age`.
+      operationId: vehicles
+      parameters:
+        - name: min
+          in: query
+          required: true
+          description: latitude,longitude pair of the lower right coordinate
+          schema:
+            type: string
+
+        - name: max
+          in: query
+          required: true
+          description: latitude,longitude pair of the upper left coordinate
+          schema:
+            type: string
+
+        - name: zoom
+          in: query
+          required: false
+          description: Optional. The map's current zoom level.
+          schema:
+            type: number
+
+        - name: outOfServiceZoom
+          in: query
+          required: false
+          description: |
+            Optional. The zoom level from which vehicles out of service are
+            returned too. Without it they never are.
+          schema:
+            type: number
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The vehicles in the box
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BuszVehicle'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # --- end busz ------------------------------------------------------------
+
 components:
   schemas:
     Mode:
@@ -5295,6 +5374,125 @@ components:
         ios:
           type: string
 
+    # --- busz: our own schemas -----------------------------------------------
+
+    BuszAssignment:
+      type: string
+      enum:
+        - MATCHED
+        - VERIFIED
+      description: |
+        How the vehicle got its trip:
+        - `MATCHED`: matched by rttransit from its GPS and the upstream's
+          hints (Biokom's)
+        - `VERIFIED`: the trip the upstream named, checked against the
+          timetable and the vehicle's position (Volán's, MÁV's, BKK's)
+
+    BuszVehicleStatus:
+      type: string
+      enum:
+        - INCOMING_AT
+        - STOPPED_AT
+        - IN_TRANSIT_TO
+      description: GTFS-RT's `current_status`, relative to `stopId`.
+
+    BuszVehicle:
+      type: object
+      required:
+        - id
+        - lat
+        - lon
+        - timestamp
+        - inService
+        - estimated
+      properties:
+        id:
+          type: string
+          description: |
+            The vehicle's id in its feed, prefixed with the dataset's tag
+            (`tuke_312`). Stable across trips.
+        label:
+          type: string
+          description: The feed's user-visible label, e.g. a fleet number.
+        licensePlate:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        bearing:
+          type: number
+          description: Degrees clockwise from north. Missing when unknown.
+        speed:
+          type: number
+          description: Metres per second. Missing when unknown.
+        timestamp:
+          type: string
+          format: date-time
+          description: When the position was taken.
+        currentStatus:
+          $ref: '#/components/schemas/BuszVehicleStatus'
+        stopId:
+          type: string
+          description: The stop `currentStatus` refers to.
+        occupancy:
+          type: string
+          description: GTFS-RT's `occupancy_status`, e.g. `MANY_SEATS_AVAILABLE`.
+        wheelchairAccessible:
+          type: boolean
+          description: Whether this vehicle takes a wheelchair. Missing when unknown.
+        model:
+          type: string
+          description: The vehicle's model, as the vehicle registry has it.
+        vehicleType:
+          type: integer
+          description: A GTFS `route_type`, the registry's or the trip's.
+        airConditioned:
+          type: boolean
+          description: Missing when unknown.
+        deviated:
+          type: boolean
+          description: Off its trip's shape for a while, e.g. on a detour.
+        inService:
+          type: boolean
+          description: |
+            Running a trip. A vehicle out of service (between runs, pulling
+            in, parked) has no trip.
+        assignment:
+          $ref: '#/components/schemas/BuszAssignment'
+        estimated:
+          type: boolean
+          description: |
+            The position is not reported but estimated from the run's
+            timetable and its latest delay.
+        tripId:
+          type: string
+          description: The trip as `/api/v6/trip` takes it. Missing out of service.
+        routeId:
+          type: string
+        mode:
+          $ref: '#/components/schemas/Mode'
+        routeShortName:
+          type: string
+        routeColor:
+          type: string
+        routeTextColor:
+          type: string
+        agencyId:
+          type: string
+        agencyName:
+          type: string
+        headsign:
+          type: string
+          description: The headsign at the vehicle's next stop.
+        delay:
+          type: integer
+          description: |
+            Seconds behind the timetable at the next stop; negative when
+            early. Missing without realtime.
+
+    # --- end busz ----------------------------------------------------------
+
     Leg:
       type: object
       required:
@@ -5313,6 +5511,11 @@ components:
         mode:
           $ref: '#/components/schemas/Mode'
           description: Transport mode for this leg
+        vehicle:
+          $ref: '#/components/schemas/BuszVehicle'
+          description: |
+            busz: the vehicle running this leg's trip, while its position is
+            fresh. Only on `/api/v6/trip`.
         from:
           $ref: '#/components/schemas/Place'
         to:

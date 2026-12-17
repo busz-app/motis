@@ -1,0 +1,41 @@
+// busz.app's extension of GTFS-Realtime: what rttransit knows of a vehicle
+// that neither GTFS-Realtime nor realCity has a field for, written on every
+// source's VehiclePositions for the fork of MOTIS to read.
+//
+// It takes a field number from GTFS-Realtime's private-use range (9000 to
+// 9999), not the registered range (1000 to 1999): it is read only by our
+// own services.
+syntax = "proto2";
+
+package busz;
+
+import "gtfs-realtime.proto";
+
+message VehicleDescriptor {
+  // The model, as the vehicle registry has it: a hand edit, the feed's
+  // own, or for a train the one its UIC series names.
+  optional string vehicle_model = 1;
+  // A GTFS route_type: the registry's, else the matched route's.
+  optional int32 vehicle_type = 2;
+  // Unset when unknown.
+  optional bool air_conditioned = 3;
+  // Off the matched trip's shape for a while (a detour).
+  optional bool deviated = 4;
+  // Running a trip. A vehicle out of service (between runs, pulling in,
+  // parked) is published with this false and no trip.
+  optional bool in_service = 5;
+
+  enum Assignment {
+    // Matched from its GPS and the upstream's hints (Biokom's).
+    MATCHED = 1;
+    // The trip the upstream named, checked against the timetable and the
+    // vehicle's position (Volán's, MÁV's, BKK's).
+    VERIFIED = 2;
+  }
+  // How the vehicle got its trip; unset without one.
+  optional Assignment assignment = 6;
+}
+
+extend transit_realtime.VehicleDescriptor {
+  optional VehicleDescriptor vehicle = 9100;
+}
