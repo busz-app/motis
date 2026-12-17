@@ -49,6 +49,11 @@ timetable:
   air conditioning, detours, service state and how the trip was assigned.
   Nigiri's own vehicle-position mode, which infers delays from positions,
   stays off: rttransit sends trip updates.
+- **Estimated positions.** A vehicle sent without a position (most of
+  MÁV's trains) is placed where its run's times put it at the round's
+  time: at a stop while it waits there, else along the shape by the share
+  of the time between two stops that has passed. Only runs with realtime
+  data are placed, and a run with a real fix is never also estimated.
 
 ## API
 
@@ -57,6 +62,7 @@ timetable:
   headsign at its next stop and delay. Vehicles out of service come back
   only when `zoom` is at least `outOfServiceZoom`; they keep the route their
   feed names, if any.
+  Estimated ones say `estimated`.
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
   fresh position.
 - `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the

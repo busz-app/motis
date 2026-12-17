@@ -1,8 +1,15 @@
 #include "motis/busz/vehicles.h"
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 #include "fmt/core.h"
 
+#include "geo/latlng.h"
+
 #include "nigiri/logging.h"
+#include "nigiri/rt/frun.h"
 #include "nigiri/rt/gtfsrt_resolve_run.h"
 #include "nigiri/rt/rt_timetable.h"
 #include "nigiri/timetable.h"
@@ -10,6 +17,8 @@
 #include "gtfsrt/gtfs-realtime.pb.h"
 
 #include "busz.pb.h"
+
+#include "motis/types.h"
 
 namespace n = nigiri;
 namespace tr = transit_realtime;
@@ -36,10 +45,85 @@ std::optional<bool> wheelchair(tr::VehicleDescriptor const& d) {
   }
 }
 
+// Where a run's times put it at `t`, and which way it is heading: at a stop
+// while it waits there, or along the shape between two, by the share of
+// the time between them that has passed. Nothing when the run has no
+// realtime data or has arrived at its last stop.
+struct estimate {
+  geo::latlng pos_;
+  std::optional<double> bearing_;
+};
+std::optional<estimate> place(n::timetable const& tt,
+                              n::rt_timetable const& rtt,
+                              n::shapes_storage const* shapes,
+                              n::rt::run const& r,
+                              n::unixtime_t const t) {
+  auto fr = n::rt::frun{tt, &rtt, r};
+  if (!fr.is_rt()) {
+    return std::nullopt;
+  }
+  fr.stop_range_ = {n::stop_idx_t{0U}, fr.size()};
+
+  auto prev = std::optional<n::rt::run_stop>{};
+  for (auto const stop : fr) {
+    if (stop.is_cancelled()) {
+      continue;
+    }
+    if (!prev.has_value()) {
+      if (t < stop.time(n::event_type::kDep)) {
+        return estimate{.pos_ = stop.pos()};  // yet to leave the first stop
+      }
+      prev = stop;
+      continue;
+    }
+
+    auto const dep = prev->time(n::event_type::kDep);
+    auto const arr = stop.time(n::event_type::kArr);
+    if (t < arr) {
+      auto points = std::vector<geo::latlng>{};
+      fr.for_each_shape_point(
+          shapes,
+          {prev->stop_idx_, static_cast<n::stop_idx_t>(stop.stop_idx_ + 1U)},
+          [&](geo::latlng const& p) { points.push_back(p); });
+      auto length = 0.0;
+      for (auto i = 1U; i < points.size(); ++i) {
+        length += geo::distance(points[i - 1U], points[i]);
+      }
+      auto const share =
+          arr <= dep ? 0.0
+                     : std::clamp(static_cast<double>((t - dep).count()) /
+                                      static_cast<double>((arr - dep).count()),
+                                  0.0, 1.0);
+      auto left = share * length;
+      for (auto i = 1U; i < points.size(); ++i) {
+        auto const& a = points[i - 1U];
+        auto const& b = points[i];
+        auto const d = geo::distance(a, b);
+        if (left <= d || i + 1U == points.size()) {
+          auto const f = d == 0.0 ? 0.0 : std::min(left / d, 1.0);
+          return estimate{
+              .pos_ = {a.lat_ + (b.lat_ - a.lat_) * f,
+                       a.lng_ + (b.lng_ - a.lng_) * f},
+              .bearing_ = d == 0.0 ? std::nullopt
+                                   : std::optional{geo::bearing(a, b)}};
+        }
+        left -= d;
+      }
+      return estimate{.pos_ = prev->pos()};
+    }
+    if (t < stop.time(n::event_type::kDep)) {
+      return estimate{.pos_ = stop.pos()};  // waiting at this stop
+    }
+    prev = stop;
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void vehicles::add(n::timetable const& tt,
                    n::rt_timetable const& rtt,
+                   n::shapes_storage const* shapes,
                    n::source_idx_t const src,
                    std::string_view const tag,
                    tr::FeedMessage const& msg,
@@ -50,10 +134,14 @@ void vehicles::add(n::timetable const& tt,
   auto const today = std::chrono::floor<date::days>(message_time);
 
   for (auto const& entity : msg.entity()) {
-    if (!entity.has_vehicle() || !entity.vehicle().has_position()) {
+    if (!entity.has_vehicle()) {
       continue;
     }
     auto const& vp = entity.vehicle();
+    auto const estimated = !vp.has_position();
+    if (estimated && !vp.has_trip()) {
+      continue;
+    }
 
     auto const timestamp =
         vp.has_timestamp()
@@ -69,7 +157,7 @@ void vehicles::add(n::timetable const& tt,
                            vp.vehicle().has_id() ? vp.vehicle().id()
                                                  : entity.id()),
         .pos_ = {vp.position().latitude(), vp.position().longitude()},
-        .timestamp_ = timestamp,
+        .timestamp_ = estimated ? now : timestamp,
         .stop_id_ = vp.stop_id(),
         .label_ = vp.vehicle().label(),
         .license_plate_ = vp.vehicle().license_plate(),
@@ -139,11 +227,42 @@ void vehicles::add(n::timetable const& tt,
     }
     v.in_service_ = v.run_.has_value();
 
+    if (estimated) {
+      if (!v.run_.has_value()) {
+        continue;
+      }
+      auto const e =
+          place(tt, rtt, shapes, *v.run_,
+                std::chrono::time_point_cast<n::unixtime_t::duration>(now));
+      if (!e.has_value()) {
+        continue;
+      }
+      v.pos_ = e->pos_;
+      v.bearing_ = e->bearing_;
+      v.estimated_ = true;
+    }
+
     vehicles_.emplace_back(std::move(v));
   }
 }
 
 void vehicles::finish() {
+  // A run with a fix isn't also drawn where its times put it.
+  auto fixed = hash_set<std::uint64_t>{};
+  auto const run_key = [](n::rt::run const& r) {
+    return r.is_scheduled()
+               ? transport_key(r.t_)
+               : (std::uint64_t{1U} << 63U) | std::uint64_t{to_idx(r.rt_)};
+  };
+  for (auto const& v : vehicles_) {
+    if (v.run_.has_value() && !v.estimated_) {
+      fixed.emplace(run_key(*v.run_));
+    }
+  }
+  std::erase_if(vehicles_, [&](vehicle const& v) {
+    return v.estimated_ && fixed.contains(run_key(*v.run_));
+  });
+
   for (auto i = std::size_t{0U}; i != vehicles_.size(); ++i) {
     auto const& v = vehicles_[i];
     rtree_.add(v.pos_, i);
@@ -151,11 +270,13 @@ void vehicles::finish() {
       continue;
     }
 
-    // Two reports of one run (a feed's duplicate, a coupled set): the
-    // newer position stands for it.
+    // Two reports of one run (a feed's duplicate, a coupled set): a fix
+    // stands for it over an estimate, and the newer over the older.
     auto const keep = [&](auto& map, auto const key) {
       auto const [it, inserted] = map.emplace(key, i);
-      if (!inserted && vehicles_[it->second].timestamp_ < v.timestamp_) {
+      auto const& kept = vehicles_[it->second];
+      if (!inserted && std::pair{!kept.estimated_, kept.timestamp_} <
+                           std::pair{!v.estimated_, v.timestamp_}) {
         it->second = i;
       }
     };

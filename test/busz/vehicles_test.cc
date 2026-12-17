@@ -51,12 +51,16 @@ R2,TUKE,2,,3,0055A5,FFFFFF
 # trips.txt
 route_id,service_id,trip_id,trip_headsign
 R2,S,T1,Főpályaudvar
+R2,S,T2,Főpályaudvar
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign
 T1,10:00:00,10:00:00,A,1,Főpályaudvar
 T1,10:05:00,10:05:00,B,2,Főpályaudvar
 T1,10:15:00,10:15:00,C,3,
+T2,11:00:00,11:00:00,A,1,Főpályaudvar
+T2,11:05:00,11:05:00,B,2,Főpályaudvar
+T2,11:15:00,11:15:00,C,3,
 
 # calendar_dates.txt
 service_id,date,exception_type
@@ -119,9 +123,20 @@ TEST(busz, vehicles) {
     s.set_stop_sequence(1);
     s.mutable_departure()->set_delay(180);
   }
+  {
+    // T2 a minute late.
+    auto& e = *tu.add_entity();
+    e.set_id("tu2");
+    auto& u = *e.mutable_trip_update();
+    u.mutable_trip()->set_trip_id("T2");
+    u.mutable_trip()->set_start_date("20261217");
+    auto& s = *u.add_stop_time_update();
+    s.set_stop_sequence(1);
+    s.mutable_departure()->set_delay(60);
+  }
   auto const stats = n::rt::gtfsrt_update_msg(*d.tt_, *d.rt_->rtt_,
                                               n::source_idx_t{0}, "tuke", tu);
-  ASSERT_EQ(1U, stats.total_entities_success_);
+  ASSERT_EQ(2U, stats.total_entities_success_);
 
   auto vp = message(at(10, 4));
   {
@@ -152,12 +167,20 @@ TEST(busz, vehicles) {
     v.mutable_trip()->set_route_id("R2");
   }
   {
+    // Sent without a position, on T1, which 312 has a fix for: dropped.
+    auto& e = *vp.add_entity();
+    e.set_id("V43");
+    e.mutable_vehicle()->mutable_vehicle()->set_id("V43");
+    e.mutable_vehicle()->mutable_trip()->set_trip_id("T1");
+    e.mutable_vehicle()->mutable_trip()->set_start_date("20261217");
+  }
+  {
     // Last heard of five minutes ago.
     add_vehicle(vp, "500", 46.0660, 18.2100, at(9, 59));
   }
 
   auto vehicles = std::make_unique<motis::busz::vehicles>();
-  vehicles->add(*d.tt_, *d.rt_->rtt_, n::source_idx_t{0}, "tuke", vp,
+  vehicles->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", vp,
                 at(10, 4, 30), 120s);
   vehicles->finish();
   ASSERT_EQ(3U, vehicles->size());
@@ -277,7 +300,7 @@ TEST(busz, vehicles) {
       v.mutable_trip()->set_start_date("20261217");
     }
     auto late_vehicles = std::make_unique<motis::busz::vehicles>();
-    late_vehicles->add(*d.tt_, *d.rt_->rtt_, n::source_idx_t{0}, "tuke", late,
+    late_vehicles->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", late,
                        at(10, 8, 40), 120s);
     late_vehicles->finish();
     d.rt_->vehicles_ = std::move(late_vehicles);
@@ -299,4 +322,35 @@ TEST(busz, vehicles) {
     EXPECT_EQ(10min, std::chrono::sys_seconds{to_c.arrival_} - reach_b);
   }
 
+  {
+    // Trains sent without a position, at 11:05:30. T2 left Uránváros at
+    // 11:01 and is due at Mecsek Áruház at 11:06: four fifths of the way
+    // there. T1 has arrived, and isn't placed.
+    auto trains = message(at(11, 5, 30));
+    for (auto const& [id, trip] :
+         {std::pair{"V43", "T1"}, std::pair{"V44", "T2"}}) {
+      auto& e = *trains.add_entity();
+      e.set_id(id);
+      e.mutable_vehicle()->mutable_vehicle()->set_id(id);
+      e.mutable_vehicle()->mutable_trip()->set_trip_id(trip);
+      e.mutable_vehicle()->mutable_trip()->set_start_date("20261217");
+    }
+    auto estimated = std::make_unique<motis::busz::vehicles>();
+    estimated->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke",
+                   trains, at(11, 5, 30), 120s);
+    estimated->finish();
+    d.rt_->vehicles_ = std::move(estimated);
+
+    auto const res = vehicles_ep("?min=46.0,18.1&max=46.1,18.3");
+    ASSERT_EQ(1U, res.size());
+    auto const& v = res.front();
+    EXPECT_EQ("tuke_V44", v.id_);
+    EXPECT_TRUE(v.estimated_);
+    EXPECT_TRUE(v.inService_);
+    EXPECT_EQ("20261217_11:00_tuke_T2", v.tripId_);
+    EXPECT_NEAR(46.0658 + (46.0652 - 46.0658) * 0.8, v.lat_, 1e-4);
+    EXPECT_NEAR(18.1881 + (18.1985 - 18.1881) * 0.8, v.lon_, 1e-4);
+    ASSERT_TRUE(v.bearing_.has_value());
+    EXPECT_NEAR(95.0, *v.bearing_, 5.0);  // a little south of east
+  }
 }

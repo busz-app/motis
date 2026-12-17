@@ -377,7 +377,8 @@ awaitable<void> update_rt(config const& c,
     for (auto const [ep, msg] : utl::zip(endpoints, messages)) {
       if (auto const* g = std::get_if<gtfs_rt_endpoint>(&ep);
           g != nullptr && msg != nullptr) {
-        vehicles->add(*d.tt_, *rtt, g->src_, g->tag_, *msg, now, max_age);
+        vehicles->add(*d.tt_, *rtt, d.shapes_.get(), g->src_, g->tag_,
+                      *msg, now, max_age);
       }
     }
     vehicles->finish();

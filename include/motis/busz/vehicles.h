@@ -62,8 +62,12 @@ struct vehicles {
   // Reads the vehicle entities of one feed's message. Runs resolve against
   // `rtt`, so call it once every TripUpdate of the round is applied, for
   // ADDED trips to be known. Positions older than `max_age` are skipped.
+  // A vehicle sent without a position, on a run with realtime data, is
+  // placed where the run's times put it at `now`, along its shape, and
+  // marked estimated; one on a run without realtime data is skipped.
   void add(nigiri::timetable const&,
            nigiri::rt_timetable const&,
+           nigiri::shapes_storage const*,
            nigiri::source_idx_t,
            std::string_view tag,
            transit_realtime::FeedMessage const&,
