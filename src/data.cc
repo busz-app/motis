@@ -1,5 +1,6 @@
 #include "motis/data.h"
 
+#include "motis/busz/patterns.h"
 #include "motis/busz/vehicles.h"
 
 #include <filesystem>
@@ -180,6 +181,7 @@ data::data(std::filesystem::path p, config const& c)
       if (c.timetable_->with_shapes_) {
         load_shapes();
       }
+      load_busz_patterns();
       if (c.timetable_->railviz_) {
         load_railviz();
       }
@@ -371,6 +373,17 @@ void data::load_shapes() {
   shapes_ = {};
   shapes_ = std::make_unique<nigiri::shapes_storage>(
       nigiri::shapes_storage{path_, cista::mmap::protection::READ});
+}
+
+void data::load_busz_patterns() {
+  auto const start = std::chrono::steady_clock::now();
+  busz_patterns_ =
+      std::make_unique<busz::patterns>(*tt_, *tags_, shapes_.get());
+  n::log(n::log_lvl::info, "motis.busz", "{} route patterns in {} ms",
+         busz_patterns_->patterns_.size(),
+         std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now() - start)
+             .count());
 }
 
 void data::load_railviz() {

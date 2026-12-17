@@ -1,6 +1,7 @@
 #include "motis/endpoints/stop_times.h"
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 
 #include "utl/concat.h"
@@ -224,7 +225,8 @@ std::vector<n::rt::run> get_events(
     std::size_t const max_count,
     n::routing::clasz_mask_t const allowed_clasz,
     bool const with_scheduled_skipped_stops,
-    std::optional<n::duration_t> const max_time_diff) {
+    std::optional<n::duration_t> const max_time_diff,
+    std::function<bool(n::rt::run const&)> const& keep = {}) {  // busz
   auto iterators = std::vector<std::unique_ptr<ev_iterator>>{};
 
   if (rtt != nullptr) {
@@ -321,6 +323,10 @@ std::vector<n::rt::run> get_events(
          std::chrono::abs(current_time - time) > *max_time_diff) &&
         (evs.size() >= min_count && current_time != last_time)) {
       break;
+    }
+    if (keep && !keep((*it)->get())) {  // busz
+      (*it)->increment();
+      continue;
     }
     evs.emplace_back((*it)->get());
     utl::verify<net::too_many_exception>(
@@ -457,10 +463,21 @@ std::vector<n::rt::run> stop_times::get_runs(
   auto const window = query.window_.transform([](auto const w) {
     return std::chrono::duration_cast<n::duration_t>(std::chrono::seconds{w});
   });
+  // busz: only one route's.
+  auto keep = std::function<bool(n::rt::run const&)>{};
+  if (query.routeId_.has_value()) {
+    keep = [&](n::rt::run const& r) {
+      auto const fr = n::rt::frun{tt_, rtt, r};
+      auto const e = ev_type.value_or(fr.stop_range_.from_ == fr.size() - 1U
+                                          ? n::event_type::kArr
+                                          : n::event_type::kDep);
+      return tags_.route_id(fr[0], e) == *query.routeId_;
+    };
+  }
   auto events = get_events(locations, tt_, rtt, time, ev_type, dir,
                            static_cast<std::size_t>(query.n_.value_or(0)),
                            static_cast<std::size_t>(max_results), allowed_clasz,
-                           query.withScheduledSkippedStops_, window);
+                           query.withScheduledSkippedStops_, window, keep);
 
   auto const to_tuple = [&](n::rt::run const& x) {
     auto const fr_a = n::rt::frun{tt_, rtt, x};

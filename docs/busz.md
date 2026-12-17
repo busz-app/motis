@@ -72,3 +72,19 @@ timetable:
   the one before them ends, so a vehicle is never drawn twice. The stretch
   is the one whose shape passes nearest the fix (within 30 m of nearest),
   of those the closest in time; by time alone off the shape (150 m).
+- `GET /api/busz/routes[?agency=]` lists every route that runs a trip,
+  with its names, mode, GTFS `route_type`, colours and agency; only one
+  agency's with `agency` (its `agency_id`).
+- `GET /api/busz/route?id=` is a route and its patterns: each distinct
+  ordered stop list its trips run, with its `direction_id`, headsign and
+  trip count (what most of its trips have), stops and shape. Patterns come
+  by direction, the busiest first. A pattern's id is the route's followed
+  by a hash of its stop ids, so it survives a reimport that leaves the
+  stops alone; it is the legacy server's variant id with the dataset's tag
+  in front. Patterns are built when the timetable is loaded (all four
+  datasets: 31,211 in 0.14 s).
+- `GET /api/busz/pattern-timetable?id=&date=` is a pattern's trips on one
+  service date (`YYYY-MM-DD`), by first departure, each with its time at
+  every stop (departures, and the arrival at the last) and its realtime.
+- `/api/v6/stoptimes` takes `routeId`: only that route's departures or
+  arrivals. With a whole day's `window`, a route's timetable at a stop.

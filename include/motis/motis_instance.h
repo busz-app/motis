@@ -23,6 +23,7 @@
 #include "motis/endpoints/map/routes.h"
 #include "motis/endpoints/map/shapes_debug.h"
 #include "motis/endpoints/map/stops.h"
+#include "motis/busz/endpoints/routes.h"
 #include "motis/busz/endpoints/vehicles.h"
 #include "motis/endpoints/map/trips.h"
 #include "motis/endpoints/matches.h"
@@ -150,6 +151,9 @@ struct motis_instance {
 
     // busz: our own paths.
     GET<busz::ep::vehicles>("/api/busz/vehicles", d);
+    GET<busz::ep::routes>("/api/busz/routes", d);
+    GET<busz::ep::route>("/api/busz/route", d);
+    GET<busz::ep::pattern_timetable>("/api/busz/pattern-timetable", d);
 
     if (!c.requires_rt_timetable_updates()) {
       // Elevator updates are not compatible with RT-updates.

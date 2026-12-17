@@ -58,6 +58,7 @@ struct gpu_search_pool {
 #endif
 
 namespace busz {
+struct patterns;
 struct vehicles;
 }  // namespace busz
 
@@ -95,6 +96,7 @@ struct data {
   void load_way_matches();
   void load_reverse_geocoder();
   void load_tiles();
+  void load_busz_patterns();
   void load_auser_updater(std::string_view, config::timetable::dataset const&);
 
   void init_initial(std::string_view motis_version);
@@ -108,7 +110,7 @@ struct data {
                     elevator_nodes_, elevator_osm_mapping_, shapes_,
                     railviz_static_, matches_, way_matches_, rt_, gbfs_,
                     odm_bounds_, ride_sharing_bounds_, flex_areas_, metrics_,
-                    auser_
+                    auser_, busz_patterns_
 #if defined(NIGIRI_CUDA)
                     ,
                     gpu_tt_, gpu_pool_
@@ -149,6 +151,7 @@ struct data {
   ptr<flex::flex_areas> flex_areas_;
   ptr<metrics_registry> metrics_;
   ptr<std::map<std::string, auser>> auser_;
+  ptr<busz::patterns> busz_patterns_;  // busz
 #if defined(NIGIRI_CUDA)
   ptr<nigiri::routing::gpu::gpu_timetable> gpu_tt_;
   ptr<gpu_search_pool> gpu_pool_;
