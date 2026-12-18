@@ -2927,6 +2927,10 @@ paths:
             If set to `true`, only stations that are phyiscally in the radius are considered.
             If set to `false`, additionally to the stations in the radius, equivalences with a similar name and children are considered.
             Use `exactRadius=true` with `radius=0` if you really only want to get events for the given `stopId` (platform or bay) and nothing from stops considered equivalent.
+
+            busz: With a `stopId` and no `radius`, `exactRadius=true` gives that
+            stop's events and its child stops' (a station's platforms or bays),
+            and nothing from stops considered equivalent.
         - name: fetchStops
           in: query
           schema:

@@ -451,6 +451,10 @@ std::vector<n::rt::run> stop_times::get_runs(
     locations.emplace_back(tt_.locations_.get_root_idx(*query_stop));
     if (query.radius_) {
       loc_rtree_.in_radius(*center, static_cast<double>(*query.radius_), add);
+    } else if (query.exactRadius_) {
+      // busz: a station's own platforms with it, none of the stops only
+      // named like it: a station has no stop times of its own.
+      add_with_children(tt_, locations, *query_stop);
     } else {
       add(*query_stop);
     }
