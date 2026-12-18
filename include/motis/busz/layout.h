@@ -39,32 +39,32 @@ struct variation {
 // A path a group offers to pick. A derived one is always one of the route's
 // patterns; one from the overrides may be any route's, or none.
 struct main_path {
-  std::string id_;
-  std::optional<std::uint32_t> pattern_;
-  nigiri::source_idx_t src_;
-  nigiri::route_id_idx_t route_;  // its colours
-  std::string line_;  // empty: the route's short name
-  std::string name_;  // empty: none
-  std::vector<nigiri::location_idx_t> stops_;
-  std::vector<geo::latlng> polyline_;  // empty: the pattern's
+  std::string id_{};
+  std::optional<std::uint32_t> pattern_{};
+  nigiri::source_idx_t src_{};
+  nigiri::route_id_idx_t route_{};  // its colours
+  std::string line_{};  // empty: the route's short name
+  std::string name_{};  // empty: none
+  std::vector<nigiri::location_idx_t> stops_{};
+  std::vector<geo::latlng> polyline_{};  // empty: the pattern's
 };
 
 // A pattern whose departures a group's timetable lists, and how they are
 // marked.
 struct member {
-  std::uint32_t pattern_;
+  std::uint32_t pattern_{};
   // Only these of the pattern's trips. Empty: those no other member of the
   // group names.
-  std::vector<nigiri::trip_idx_t> trips_;
-  std::string letter_;  // empty: printed unmarked
-  std::string note_;  // from the overrides
-  std::optional<variation> variation_;  // derived
+  std::vector<nigiri::trip_idx_t> trips_{};
+  std::string letter_{};  // empty: printed unmarked
+  std::string note_{};  // from the overrides
+  std::optional<variation> variation_{};  // derived
 };
 
 struct group {
-  std::string id_;
-  std::vector<main_path> mains_;
-  std::vector<member> members_;
+  std::string id_{};
+  std::vector<main_path> mains_{};
+  std::vector<member> members_{};
 };
 
 struct route_layout {

@@ -22,14 +22,14 @@ namespace motis::busz {
 // reimport that leaves the stop list alone, and is the legacy server's
 // variant id with the dataset's tag in front.
 struct pattern {
-  std::string id_;
-  nigiri::source_idx_t src_;
-  nigiri::route_id_idx_t route_;
-  std::vector<nigiri::location_idx_t> stops_;
+  std::string id_{};
+  nigiri::source_idx_t src_{};
+  nigiri::route_id_idx_t route_{};
+  std::vector<nigiri::location_idx_t> stops_{};
 
   // By first departure in the feed's own times, then trip id: a timetable's
   // rows.
-  std::vector<nigiri::trip_idx_t> trips_;
+  std::vector<nigiri::trip_idx_t> trips_{};
   nigiri::duration_t first_dep_{};  // the first trip's
 
   // What most trips say.
@@ -37,7 +37,7 @@ struct pattern {
   nigiri::translation_idx_t headsign_{nigiri::translation_idx_t::invalid()};
 
   // A trip drawn by the shape most trips have, if any has one.
-  std::optional<nigiri::trip_idx_t> shape_trip_;
+  std::optional<nigiri::trip_idx_t> shape_trip_{};
 };
 
 struct patterns {

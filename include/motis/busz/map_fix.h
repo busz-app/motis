@@ -29,10 +29,10 @@ struct stretch {
 // than the rest of the way allows. The run's later stretches start no
 // sooner than the one before them ends, so the vehicle is drawn once.
 struct fix {
-  nigiri::rt::run run_;  // the whole run
-  stretch current_;  // from the fix to the next stop
-  std::vector<geo::latlng> points_;  // from the fix to the next stop
-  std::vector<stretch> later_;  // the later stretches it pushes back
+  nigiri::rt::run run_{};  // the whole run
+  stretch current_{};  // from the fix to the next stop
+  std::vector<geo::latlng> points_{};  // from the fix to the next stop
+  std::vector<stretch> later_{};  // the later stretches it pushes back
 };
 
 // Places a vehicle on its run: on the stretch between two stops whose shape

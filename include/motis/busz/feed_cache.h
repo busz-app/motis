@@ -23,9 +23,9 @@ struct feed_cache {
 
   void store(clock::time_point fetched, std::string body);
 
-  std::chrono::seconds interval_;
-  std::optional<clock::time_point> fetched_;
-  std::string body_;
+  std::chrono::seconds interval_{};
+  std::optional<clock::time_point> fetched_{};
+  std::string body_{};
 };
 
 }  // namespace motis::busz

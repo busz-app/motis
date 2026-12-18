@@ -24,34 +24,34 @@ namespace motis::busz {
 
 // One vehicle as its dataset's VehiclePositions feed last reported it.
 struct vehicle {
-  nigiri::source_idx_t src_;
-  std::string id_;  // the feed's vehicle id, prefixed with the tag
+  nigiri::source_idx_t src_{};
+  std::string id_{};  // the feed's vehicle id, prefixed with the tag
 
   // The run it is on, resolved like a TripUpdate's trip descriptor; none
   // when it names no trip or one the timetable doesn't have.
-  std::optional<nigiri::rt::run> run_;
+  std::optional<nigiri::rt::run> run_{};
 
   // The route it names, kept for a vehicle without a run: one that names
   // no trip, or a trip the timetable doesn't have.
-  std::optional<nigiri::route_id_idx_t> route_;
+  std::optional<nigiri::route_id_idx_t> route_{};
 
-  geo::latlng pos_;
-  std::optional<double> bearing_, speed_;
-  std::chrono::sys_seconds timestamp_;
+  geo::latlng pos_{};
+  std::optional<double> bearing_{}, speed_{};
+  std::chrono::sys_seconds timestamp_{};
 
-  std::optional<int> current_status_;  // VehicleStopStatus
-  std::string stop_id_;  // the feed's own, without the tag
-  std::optional<std::string> occupancy_;
+  std::optional<int> current_status_{};  // VehicleStopStatus
+  std::string stop_id_{};  // the feed's own, without the tag
+  std::optional<std::string> occupancy_{};
 
-  std::string label_, license_plate_;
-  std::optional<bool> wheelchair_accessible_;
+  std::string label_{}, license_plate_{};
+  std::optional<bool> wheelchair_accessible_{};
 
   // busz.VehicleDescriptor, rttransit's extension.
-  std::string model_;
-  std::optional<int> vehicle_type_;
-  std::optional<bool> air_conditioned_, deviated_;
+  std::string model_{};
+  std::optional<int> vehicle_type_{};
+  std::optional<bool> air_conditioned_{}, deviated_{};
   bool in_service_{false};
-  std::optional<int> assignment_;  // busz::VehicleDescriptor::Assignment
+  std::optional<int> assignment_{};  // busz::VehicleDescriptor::Assignment
 
   bool estimated_{false};
 };

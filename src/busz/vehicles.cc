@@ -50,8 +50,8 @@ std::optional<bool> wheelchair(tr::VehicleDescriptor const& d) {
 // the time between them that has passed. Nothing when the run has no
 // realtime data or has arrived at its last stop.
 struct estimate {
-  geo::latlng pos_;
-  std::optional<double> bearing_;
+  geo::latlng pos_{};
+  std::optional<double> bearing_{};
 };
 std::optional<estimate> place(n::timetable const& tt,
                               n::rt_timetable const& rtt,
