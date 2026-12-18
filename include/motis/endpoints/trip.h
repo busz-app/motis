@@ -7,6 +7,11 @@
 #include "motis/fwd.h"
 #include "motis/match_platforms.h"
 
+namespace motis::busz {
+struct layouts;
+struct patterns;
+}  // namespace motis::busz
+
 namespace motis::ep {
 
 struct trip {
@@ -24,6 +29,8 @@ struct trip {
   tag_lookup const& tags_;
   point_rtree<nigiri::location_idx_t> const& loc_tree_;
   std::shared_ptr<rt> const& rt_;
+  busz::patterns const* busz_patterns_;  // busz
+  busz::layouts const* busz_layouts_;  // busz
 };
 
 }  // namespace motis::ep

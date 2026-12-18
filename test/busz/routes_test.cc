@@ -18,6 +18,7 @@
 #include "motis/config.h"
 #include "motis/data.h"
 #include "motis/endpoints/stop_times.h"
+#include "motis/endpoints/trip.h"
 #include "motis/import.h"
 
 using namespace std::chrono_literals;
@@ -360,6 +361,15 @@ names:
   EXPECT_ANY_THROW(timetable(
       "/api/busz/group-timetable?route=tuke_R2&group=V&stop=tuke_A"
       "&date=2026-12-17"));
+
+  {
+    // A trip's leg names the pattern it runs.
+    auto const trip = utl::init_from<ep::trip>(d).value();
+    auto const res = trip("/api/v6/trip?tripId=20261217_13:00_tuke_T4");
+    ASSERT_EQ(1U, res.legs_.size());
+    EXPECT_EQ("Uránváros ▶︎ Mecsek Áruház", res.legs_[0].patternName_);
+    EXPECT_TRUE(res.legs_[0].patternId_.has_value());
+  }
 }
 
 TEST(busz, derived_layout) {

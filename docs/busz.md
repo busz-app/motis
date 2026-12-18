@@ -71,7 +71,8 @@ timetable:
   feed names, if any.
   Estimated ones say `estimated`.
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
-  fresh position.
+  fresh position, and `patternId` and `patternName`: the pattern its trip
+  runs, and its name where the route's layout gives one.
 - `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the
   vehicle is on starts at the fix, at the fix's time to the second, and
   arrives at the next stop no sooner than the rest of the way allows. The

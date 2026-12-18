@@ -6581,6 +6581,16 @@ components:
           description: |
             busz: the vehicle running this leg's trip, while its position is
             fresh. Only on `/api/v6/trip`.
+        patternId:
+          type: string
+          description: |
+            busz: the pattern (`/api/busz/route`) this leg's trip runs. Only
+            on `/api/v6/trip`.
+        patternName:
+          type: string
+          description: |
+            busz: the pattern's name, where the route's layout names it. Only
+            on `/api/v6/trip`.
         from:
           $ref: '#/components/schemas/Place'
         to:

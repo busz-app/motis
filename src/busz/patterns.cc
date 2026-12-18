@@ -160,6 +160,9 @@ patterns::patterns(n::timetable const& tt,
 
         auto const idx = static_cast<std::uint32_t>(patterns_.size());
         by_id_.emplace(std::move(id), idx);
+        for (auto const t : p.trips_) {
+          by_trip_.emplace(t, idx);
+        }
         route_patterns.push_back(idx);
         patterns_.push_back(std::move(p));
       }
@@ -190,6 +193,11 @@ std::vector<std::uint32_t> const* patterns::of_route(
     n::source_idx_t const src, n::route_id_idx_t const r) const {
   auto const it = by_route_.find(route_key(src, r));
   return it == end(by_route_) ? nullptr : &it->second;
+}
+
+std::optional<std::uint32_t> patterns::of_trip(n::trip_idx_t const t) const {
+  auto const it = by_trip_.find(t);
+  return it == end(by_trip_) ? std::nullopt : std::optional{it->second};
 }
 
 }  // namespace motis::busz
