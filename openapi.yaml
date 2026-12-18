@@ -4121,6 +4121,166 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/busz/nearby/stops:
+    get:
+      tags:
+        - busz
+      summary: The stops around a point, each with its next departures
+      description: |
+        Every stop within the radius that anything calls at, nearest first,
+        each with its next `n` stop times as `stoptimes` lists them with
+        `both` set: a trip ending there by its arrival, a stop only set down
+        at with pickup not allowed.
+      operationId: buszNearbyStops
+      parameters:
+        - name: center
+          in: query
+          required: true
+          description: The point, `lat,lon`.
+          schema:
+            type: string
+
+        - name: radius
+          in: query
+          required: false
+          description: Optional. Metres around the point, at most 1000. Default 500.
+          schema:
+            type: number
+
+        - name: time
+          in: query
+          required: false
+          description: Optional. From when; now when unset.
+          schema:
+            type: string
+            format: date-time
+
+        - name: n
+          in: query
+          required: false
+          description: Optional. Stop times per stop, 1 to 20. Default 3.
+          schema:
+            type: integer
+            default: 3
+
+        - name: withAlerts
+          in: query
+          required: false
+          description: Optional. Whether stop times carry their alerts. Default true.
+          schema:
+            type: boolean
+            default: true
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The stops
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BuszNearbyStop'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/busz/nearby/lines:
+    get:
+      tags:
+        - busz
+      summary: The lines leaving around a point, each at its nearest stop
+      description: |
+        Every line and headsign boarding at a stop within the radius, each
+        at the nearest stop it boards at with its departures there, the
+        line leaving soonest (by its live time where it has one) first.
+        Lines leaving together are ordered by their stop's distance, then
+        line number and headsign. The headsign is what the vehicle shows
+        leaving the stop, so a short turn is a line apart from the full run.
+      operationId: buszNearbyLines
+      parameters:
+        - name: center
+          in: query
+          required: true
+          description: The point, `lat,lon`.
+          schema:
+            type: string
+
+        - name: radius
+          in: query
+          required: false
+          description: Optional. Metres around the point, at most 1000. Default 500.
+          schema:
+            type: number
+
+        - name: time
+          in: query
+          required: false
+          description: Optional. From when; now when unset.
+          schema:
+            type: string
+            format: date-time
+
+        - name: n
+          in: query
+          required: false
+          description: Optional. Departures per line, up to 20; 0 for all in the window. Default 3.
+          schema:
+            type: integer
+            default: 3
+
+        - name: window
+          in: query
+          required: false
+          description: |
+            Optional. Seconds ahead to look, at most a day. By default, to
+            the end of the service day: the next 04:00 where the nearest
+            stop is.
+          schema:
+            type: integer
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The lines
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BuszNearbyLine'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   # --- end busz ------------------------------------------------------------
 
 components:
@@ -6081,6 +6241,81 @@ components:
           description: Standing notes for the route, from the layout file.
           items:
             type: string
+
+    BuszNearbyStop:
+      type: object
+      required:
+        - place
+        - distance
+        - stopTimes
+      properties:
+        place:
+          $ref: '#/components/schemas/Place'
+        distance:
+          description: Metres from the point.
+          type: number
+        stopTimes:
+          type: array
+          items:
+            $ref: '#/components/schemas/StopTime'
+
+    BuszLineDeparture:
+      type: object
+      required:
+        - tripId
+        - scheduledTime
+        - realTime
+        - cancelled
+      properties:
+        tripId:
+          type: string
+        scheduledTime:
+          type: string
+          format: date-time
+        time:
+          type: string
+          format: date-time
+          description: The realtime prediction, while the trip has one.
+        realTime:
+          type: boolean
+        cancelled:
+          type: boolean
+
+    BuszNearbyLine:
+      type: object
+      required:
+        - routeId
+        - routeShortName
+        - routeLongName
+        - headsign
+        - mode
+        - stop
+        - distance
+        - departures
+      properties:
+        routeId:
+          type: string
+        routeShortName:
+          type: string
+        routeLongName:
+          type: string
+        routeColor:
+          type: string
+        routeTextColor:
+          type: string
+        headsign:
+          type: string
+        mode:
+          $ref: '#/components/schemas/Mode'
+        stop:
+          $ref: '#/components/schemas/Place'
+        distance:
+          description: Metres from the point to the stop.
+          type: number
+        departures:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszLineDeparture'
 
     # --- end busz ----------------------------------------------------------
 

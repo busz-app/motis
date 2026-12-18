@@ -109,6 +109,18 @@ timetable:
   group's departures at a stop on a service date, other routes' members
   included, the picked main path's own unmarked, with each letter's lines
   and note or variation.
+- `GET /api/busz/nearby/stops?center=[&radius=&n=&time=]` is every stop
+  within the radius (500 m by default, 1 km at most) that anything calls
+  at, nearest first, each with its next `n` stop times as `stoptimes`
+  lists them with `both`.
+- `GET /api/busz/nearby/lines?center=[&radius=&n=&window=&time=]` is every
+  line and headsign boarding within the radius, each at the nearest stop
+  it boards at with its next `n` departures there (0: all to the end of
+  the service day, 04:00 where the nearest stop is, or `window` seconds),
+  the line leaving soonest first by its live time. A stop's next few
+  departures are its frequent lines, so only here, where every departure
+  around is, can the rarer ones be kept. On Tüke's stops it lists the
+  same lines at the same stops as the legacy server.
 
 ## Layout files
 

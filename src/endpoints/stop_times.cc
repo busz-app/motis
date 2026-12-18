@@ -226,7 +226,7 @@ std::vector<n::rt::run> get_events(
     n::routing::clasz_mask_t const allowed_clasz,
     bool const with_scheduled_skipped_stops,
     std::optional<n::duration_t> const max_time_diff,
-    std::function<bool(n::rt::run const&)> const& keep = {}) {  // busz
+    std::function<bool(n::rt::run const&)> const& keep) {  // busz
   auto iterators = std::vector<std::unique_ptr<ev_iterator>>{};
 
   if (rtt != nullptr) {
@@ -512,6 +512,101 @@ std::vector<nigiri::rt::run> stop_times::get_runs(
   return this->get_runs(query, rtt, ev_type, query_stop, query_center);
 }
 
+// busz: one stop time as stoptimes lists it, for the nearby endpoints too.
+api::StopTime stop_times::to_stop_time(n::rt::frun const& fr,
+                                       n::event_type const ev_type,
+                                       n::lang_t const& lang,
+                                       bool const with_alerts,
+                                       bool const fetch_stops,
+                                       unsigned const api_version) const {
+  auto const s = fr[0];
+  auto const& agency = s.get_provider(ev_type);
+  auto const run_cancelled = fr.is_cancelled();
+  auto place = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang, s);
+  if (with_alerts) {
+    place.alerts_ = get_alerts(
+        fr,
+        std::pair{s, fr.stop_range_.from_ != 0U ? n::event_type::kArr
+                                                : n::event_type::kDep},
+        true, lang);
+  }
+  if (fr.stop_range_.from_ != 0U) {
+    place.arrival_ = {s.time(n::event_type::kArr)};
+    place.scheduledArrival_ = {s.scheduled_time(n::event_type::kArr)};
+  }
+  if (fr.stop_range_.from_ != fr.size() - 1U) {
+    place.departure_ = {s.time(n::event_type::kDep)};
+    place.scheduledDeparture_ = {s.scheduled_time(n::event_type::kDep)};
+  }
+  auto const in_out_allowed =
+      !run_cancelled &&
+      (ev_type == n::event_type::kArr ? s.out_allowed() : s.in_allowed());
+  auto const stop_cancelled =
+      run_cancelled ||
+      (ev_type == n::event_type::kArr
+           ? !s.out_allowed() && s.get_scheduled_stop().out_allowed()
+           : !s.in_allowed() && s.get_scheduled_stop().in_allowed());
+
+  auto const trip_id = tags_.id(tt_, s, ev_type);
+
+  auto const other_stops = [&](n::event_type desired_event)
+      -> std::optional<std::vector<api::Place>> {
+    if (desired_event != ev_type || !fetch_stops) {
+      return std::nullopt;
+    }
+    return other_stops_impl(fr, ev_type, &tt_, tags_, w_, pl_, matches_, ae_,
+                            tz_, lang, api_version);
+  };
+
+  return {
+      .place_ = bwd_compat_lvl_adjust(std::move(place), api_version),
+      .mode_ = to_mode(s.get_clasz(ev_type), api_version),
+      .realTime_ = s.has_rt_data(ev_type),
+      .headsign_ = std::string{s.direction(lang, ev_type)},
+      .tripFrom_ = bwd_compat_lvl_adjust(
+          to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
+                   s.get_first_trip_stop(ev_type)),
+          api_version),
+      .tripTo_ = bwd_compat_lvl_adjust(
+          to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
+                   s.get_last_trip_stop(ev_type)),
+          api_version),
+      .agencyId_ = std::string{tt_.strings_.try_get(agency.id_).value_or("?")},
+      .agencyName_ = std::string{tt_.translate(lang, agency.name_)},
+      .agencyUrl_ = std::string{tt_.translate(lang, agency.url_)},
+      .routeId_ = tags_.route_id(s, ev_type),
+      .routeUrl_ = std::string{s.route_url(ev_type, lang)},
+      .directionId_ = s.get_direction_id(ev_type) == 0 ? "0" : "1",
+      .routeColor_ = to_str(s.get_route_color(ev_type).color_),
+      .routeTextColor_ = to_str(s.get_route_color(ev_type).text_color_),
+      .tripId_ = trip_id,
+      .routeType_ = s.route_type(ev_type).and_then(
+          [](n::route_type_t const x) { return std::optional{to_idx(x)}; }),
+      .routeShortName_ =
+          std::string{api_version < 4 ? s.display_name(ev_type, lang)
+                                      : s.route_short_name(ev_type, lang)},
+      .routeLongName_ = std::string{s.route_long_name(ev_type, lang)},
+      .tripShortName_ = std::string{s.trip_short_name(ev_type, lang)},
+      .displayName_ = std::string{s.display_name(ev_type, lang)},
+      .previousStops_ = other_stops(nigiri::event_type::kArr),
+      .nextStops_ = other_stops(nigiri::event_type::kDep),
+      .pickupDropoffType_ = in_out_allowed
+                                ? api::PickupDropoffTypeEnum::NORMAL
+                                : api::PickupDropoffTypeEnum::NOT_ALLOWED,
+      .cancelled_ = stop_cancelled,
+      .tripCancelled_ = run_cancelled,
+      .loopedCalendarSince_ = s.looped_calendar_since(ev_type),
+      .bikesAllowed_ = s.is_flag_set(nigiri::kBikesAllowed, ev_type),
+      .wheelchairAccessible_ =
+          s.is_flag_set(nigiri::kWheelchairAccessible, ev_type)
+              ? api::WheelchairAccessibilityEnum::ACCESSIBLE
+              : api::WheelchairAccessibilityEnum::NOT_ACCESSIBLE,
+      .reservation_ = s.is_flag_set(nigiri::kReservationNotRequired, ev_type)
+                          ? api::ReservationEnum::NONE
+                          : api::ReservationEnum::COMPULSORY,
+      .source_ = fmt::format("{}", fmt::streamed(fr.dbg()))};
+}
+
 api::stoptimes_response stop_times::operator()(
     boost::urls::url_view const& url) const {
   auto const query = api::stoptimes_params{url.params()};
@@ -555,109 +650,13 @@ api::stoptimes_response stop_times::operator()(
           events,
           [&](n::rt::run const r) -> api::StopTime {
             auto const fr = n::rt::frun{tt_, annotation_rtt, r};
-            auto const s = fr[0];
             auto const ev_type = is_both
                                      ? (fr.stop_range_.from_ == fr.size() - 1U
                                             ? n::event_type::kArr
                                             : n::event_type::kDep)
                                      : base_ev_type;
-            auto const& agency = s.get_provider(ev_type);
-            auto const run_cancelled = fr.is_cancelled();
-            auto place = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
-                                  query.language_, s);
-            if (query.withAlerts_) {
-              place.alerts_ =
-                  get_alerts(fr,
-                             std::pair{s, fr.stop_range_.from_ != 0U
-                                              ? n::event_type::kArr
-                                              : n::event_type::kDep},
-                             true, query.language_);
-            }
-            if (fr.stop_range_.from_ != 0U) {
-              place.arrival_ = {s.time(n::event_type::kArr)};
-              place.scheduledArrival_ = {s.scheduled_time(n::event_type::kArr)};
-            }
-            if (fr.stop_range_.from_ != fr.size() - 1U) {
-              place.departure_ = {s.time(n::event_type::kDep)};
-              place.scheduledDeparture_ = {
-                  s.scheduled_time(n::event_type::kDep)};
-            }
-            auto const in_out_allowed =
-                !run_cancelled &&
-                (ev_type == n::event_type::kArr ? s.out_allowed()
-                                                : s.in_allowed());
-            auto const stop_cancelled =
-                run_cancelled ||
-                (ev_type == n::event_type::kArr
-                     ? !s.out_allowed() && s.get_scheduled_stop().out_allowed()
-                     : !s.in_allowed() && s.get_scheduled_stop().in_allowed());
-
-            auto const trip_id = tags_.id(tt_, s, ev_type);
-
-            auto const other_stops = [&](n::event_type desired_event)
-                -> std::optional<std::vector<api::Place>> {
-              if (desired_event != ev_type ||
-                  !query.fetchStops_.value_or(false)) {
-                return std::nullopt;
-              }
-              return other_stops_impl(fr, ev_type, &tt_, tags_, w_, pl_,
-                                      matches_, ae_, tz_, query.language_,
-                                      api_version);
-            };
-
-            return {
-                .place_ = bwd_compat_lvl_adjust(std::move(place), api_version),
-                .mode_ = to_mode(s.get_clasz(ev_type), api_version),
-                .realTime_ = s.has_rt_data(ev_type),
-                .headsign_ = std::string{s.direction(lang, ev_type)},
-                .tripFrom_ = bwd_compat_lvl_adjust(
-                    to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
-                             s.get_first_trip_stop(ev_type)),
-                    api_version),
-                .tripTo_ = bwd_compat_lvl_adjust(
-                    to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
-                             s.get_last_trip_stop(ev_type)),
-                    api_version),
-                .agencyId_ =
-                    std::string{tt_.strings_.try_get(agency.id_).value_or("?")},
-                .agencyName_ = std::string{tt_.translate(lang, agency.name_)},
-                .agencyUrl_ = std::string{tt_.translate(lang, agency.url_)},
-                .routeId_ = tags_.route_id(s, ev_type),
-                .routeUrl_ = std::string{s.route_url(ev_type, lang)},
-                .directionId_ = s.get_direction_id(ev_type) == 0 ? "0" : "1",
-                .routeColor_ = to_str(s.get_route_color(ev_type).color_),
-                .routeTextColor_ =
-                    to_str(s.get_route_color(ev_type).text_color_),
-                .tripId_ = trip_id,
-                .routeType_ =
-                    s.route_type(ev_type).and_then([](n::route_type_t const x) {
-                      return std::optional{to_idx(x)};
-                    }),
-                .routeShortName_ =
-                    std::string{api_version < 4
-                                    ? s.display_name(ev_type, lang)
-                                    : s.route_short_name(ev_type, lang)},
-                .routeLongName_ = std::string{s.route_long_name(ev_type, lang)},
-                .tripShortName_ = std::string{s.trip_short_name(ev_type, lang)},
-                .displayName_ = std::string{s.display_name(ev_type, lang)},
-                .previousStops_ = other_stops(nigiri::event_type::kArr),
-                .nextStops_ = other_stops(nigiri::event_type::kDep),
-                .pickupDropoffType_ =
-                    in_out_allowed ? api::PickupDropoffTypeEnum::NORMAL
-                                   : api::PickupDropoffTypeEnum::NOT_ALLOWED,
-                .cancelled_ = stop_cancelled,
-                .tripCancelled_ = run_cancelled,
-                .loopedCalendarSince_ = s.looped_calendar_since(ev_type),
-                .bikesAllowed_ = s.is_flag_set(nigiri::kBikesAllowed, ev_type),
-                .wheelchairAccessible_ =
-                    s.is_flag_set(nigiri::kWheelchairAccessible, ev_type)
-                        ? api::WheelchairAccessibilityEnum::ACCESSIBLE
-                        : api::WheelchairAccessibilityEnum::NOT_ACCESSIBLE,
-                .reservation_ =
-                    s.is_flag_set(nigiri::kReservationNotRequired, ev_type)
-                        ? api::ReservationEnum::NONE
-                        : api::ReservationEnum::COMPULSORY,
-                .source_ = fmt::format("{}", fmt::streamed(fr.dbg()))};
+            return to_stop_time(fr, ev_type, lang, query.withAlerts_,
+                                query.fetchStops_.value_or(false), api_version);
           }),
       .place_ =
           query_stop
