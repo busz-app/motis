@@ -25,6 +25,7 @@
 #include "motis/endpoints/map/stops.h"
 #include "motis/busz/endpoints/nearby.h"
 #include "motis/busz/endpoints/routes.h"
+#include "motis/busz/endpoints/search.h"
 #include "motis/busz/endpoints/vehicles.h"
 #include "motis/endpoints/map/trips.h"
 #include "motis/endpoints/matches.h"
@@ -158,6 +159,8 @@ struct motis_instance {
     GET<busz::ep::group_timetable>("/api/busz/group-timetable", d);
     GET<busz::ep::nearby_stops>("/api/busz/nearby/stops", d);
     GET<busz::ep::nearby_lines>("/api/busz/nearby/lines", d);
+    GET<busz::ep::search>("/api/busz/search", d);
+    GET<busz::ep::client>("/api/busz/client", d);
 
     if (!c.requires_rt_timetable_updates()) {
       // Elevator updates are not compatible with RT-updates.

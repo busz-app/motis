@@ -2,6 +2,7 @@
 
 #include "motis/busz/bearings.h"
 #include "motis/busz/layout.h"
+#include "motis/busz/search.h"
 #include "motis/busz/patterns.h"
 #include "motis/busz/vehicles.h"
 
@@ -389,6 +390,7 @@ void data::load_busz_patterns() {
       *tt_, *tags_, shapes_.get(), *busz_patterns_, config_);
   busz_bearings_ = std::make_unique<busz::bearings>(*tt_, *tags_, config_);
   busz::register_bearings(tt_.get(), busz_bearings_.get());
+  busz_trains_ = std::make_unique<busz::train_numbers>(*tt_);
   n::log(n::log_lvl::info, "motis.busz",
          "{} route patterns and their layouts in {} ms",
          busz_patterns_->patterns_.size(),

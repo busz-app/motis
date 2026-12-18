@@ -4,6 +4,8 @@
 
 #include "boost/url/url_view.hpp"
 
+#include "nigiri/types.h"
+
 #include "motis-api/motis-api.h"
 #include "motis/fwd.h"
 #include "motis/match_platforms.h"
@@ -18,6 +20,13 @@ struct patterns;
 }  // namespace motis::busz
 
 namespace motis::busz::ep {
+
+// A route as /api/busz/routes lists it.
+api::BuszRoute route_summary(nigiri::timetable const&,
+                             tag_lookup const&,
+                             nigiri::source_idx_t,
+                             nigiri::route_id_idx_t,
+                             nigiri::lang_t const&);
 
 // GET /api/busz/routes
 struct routes {
@@ -46,8 +55,7 @@ struct route {
 
 // GET /api/busz/pattern-timetable
 struct pattern_timetable {
-  api::BuszPatternTimetable operator()(
-      boost::urls::url_view const&) const;
+  api::BuszPatternTimetable operator()(boost::urls::url_view const&) const;
 
   osr::ways const* w_;
   osr::platforms const* pl_;

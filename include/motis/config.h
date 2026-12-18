@@ -47,6 +47,8 @@ struct config {
     std::optional<std::string> data_attribution_link_{};
     std::optional<std::vector<std::string>> lbs_{};
     bool when_unhealthy_return_error_{false};
+    // busz: the oldest app version still served (/api/busz/client).
+    std::optional<std::string> busz_min_client_version_{};
   };
   std::optional<server> server_{};
 

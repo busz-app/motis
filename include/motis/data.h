@@ -59,6 +59,7 @@ struct gpu_search_pool {
 
 namespace busz {
 struct bearings;
+struct train_numbers;
 struct layouts;
 struct patterns;
 struct vehicles;
@@ -112,7 +113,7 @@ struct data {
                     elevator_nodes_, elevator_osm_mapping_, shapes_,
                     railviz_static_, matches_, way_matches_, rt_, gbfs_,
                     odm_bounds_, ride_sharing_bounds_, flex_areas_, metrics_,
-                    auser_, busz_patterns_, busz_layouts_, busz_bearings_
+                    auser_, busz_patterns_, busz_layouts_, busz_bearings_, busz_trains_
 #if defined(NIGIRI_CUDA)
                     ,
                     gpu_tt_, gpu_pool_
@@ -156,6 +157,7 @@ struct data {
   ptr<busz::patterns> busz_patterns_;  // busz
   ptr<busz::layouts> busz_layouts_;  // busz
   ptr<busz::bearings> busz_bearings_;  // busz
+  ptr<busz::train_numbers> busz_trains_;  // busz
 #if defined(NIGIRI_CUDA)
   ptr<nigiri::routing::gpu::gpu_timetable> gpu_tt_;
   ptr<gpu_search_pool> gpu_pool_;

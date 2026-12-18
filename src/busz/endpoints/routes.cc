@@ -46,8 +46,10 @@ api::BuszRoute to_api(n::timetable const& tt,
   auto const& agency = tt.providers_[routes.route_id_provider_[r]];
   auto out = api::BuszRoute{};
   out.id_ = fmt::format("{}_{}", tags.get_tag(src), routes.ids_.get(r));
-  out.shortName_ = std::string{tt.translate(lang, routes.route_id_short_names_[r])};
-  out.longName_ = std::string{tt.translate(lang, routes.route_id_long_names_[r])};
+  out.shortName_ =
+      std::string{tt.translate(lang, routes.route_id_short_names_[r])};
+  out.longName_ =
+      std::string{tt.translate(lang, routes.route_id_long_names_[r])};
   out.routeType_ = static_cast<std::int64_t>(to_idx(routes.route_id_type_[r]));
   out.color_ = n::to_str(routes.route_id_colors_[r].color_);
   out.textColor_ = n::to_str(routes.route_id_colors_[r].text_color_);
@@ -173,6 +175,14 @@ std::optional<date::sys_days> parse_day(std::string const& s) {
 
 }  // namespace
 
+api::BuszRoute route_summary(n::timetable const& tt,
+                             tag_lookup const& tags,
+                             n::source_idx_t const src,
+                             n::route_id_idx_t const r,
+                             n::lang_t const& lang) {
+  return to_api(tt, tags, src, r, lang);
+}
+
 api::buszRoutes_response routes::operator()(
     boost::urls::url_view const& url) const {
   auto const query = api::buszRoutes_params{url.params()};
@@ -186,8 +196,7 @@ api::buszRoutes_response routes::operator()(
         continue;  // runs nothing
       }
       if (query.agency_.has_value() &&
-          tt_.strings_
-                  .try_get(tt_.providers_[routes.route_id_provider_[r]].id_)
+          tt_.strings_.try_get(tt_.providers_[routes.route_id_provider_[r]].id_)
                   .value_or("") != *query.agency_) {
         continue;
       }
@@ -251,14 +260,15 @@ api::BuszRouteDetails route::operator()(
       if (m.pattern_.has_value()) {
         main.patternId_ = patterns_.patterns_[*m.pattern_].id_;
       }
-      main.routeId_ =
-          fmt::format("{}_{}", tags_.get_tag(m.src_), routes.ids_.get(m.route_));
+      main.routeId_ = fmt::format("{}_{}", tags_.get_tag(m.src_),
+                                  routes.ids_.get(m.route_));
       main.line_ = m.line_.empty()
                        ? std::string{tt_.translate(
                              lang, routes.route_id_short_names_[m.route_])}
                        : m.line_;
       main.color_ = n::to_str(routes.route_id_colors_[m.route_].color_);
-      main.textColor_ = n::to_str(routes.route_id_colors_[m.route_].text_color_);
+      main.textColor_ =
+          n::to_str(routes.route_id_colors_[m.route_].text_color_);
       if (!m.name_.empty()) {
         main.name_ = m.name_;
       }
@@ -287,9 +297,8 @@ api::BuszPatternTimetable pattern_timetable::operator()(
                                         query.id_);
 
   auto const parsed = parse_day(query.date_);
-  utl::verify<net::bad_request_exception>(parsed.has_value(),
-                                          "date not YYYY-MM-DD: {}",
-                                          query.date_);
+  utl::verify<net::bad_request_exception>(
+      parsed.has_value(), "date not YYYY-MM-DD: {}", query.date_);
   auto const day = *parsed;
 
   auto const rt = std::atomic_load(&rt_);
@@ -308,8 +317,7 @@ api::BuszPatternTimetable pattern_timetable::operator()(
         day, tt_, trip, day, std::nullopt,
         [&](n::rt::run const& r, n::trip_idx_t) {
           auto const fr = n::rt::frun{tt_, rtt, r};
-          auto const n_stops =
-              static_cast<n::stop_idx_t>(r.stop_range_.size());
+          auto const n_stops = static_cast<n::stop_idx_t>(r.stop_range_.size());
 
           auto out = api::BuszTimetableTrip{};
           out.tripId_ = tags_.id(tt_, fr[0], n::event_type::kDep);
@@ -317,8 +325,8 @@ api::BuszPatternTimetable pattern_timetable::operator()(
           out.cancelled_ = fr.is_cancelled();
           for (auto i = n::stop_idx_t{0U}; i != n_stops; ++i) {
             auto const s = fr[i];
-            auto const ev = i + 1U == n_stops ? n::event_type::kArr
-                                              : n::event_type::kDep;
+            auto const ev =
+                i + 1U == n_stops ? n::event_type::kArr : n::event_type::kDep;
             auto time = api::BuszTimetableTime{};
             time.scheduledTime_ = s.scheduled_time(ev);
             if (fr.is_rt()) {

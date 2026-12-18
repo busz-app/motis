@@ -59,6 +59,8 @@ timetable:
   of the road it serves, in degrees clockwise from north. Every `Place` of
   a stop carries it as `bearing`, absent where the feed has none: 0 is
   north, not unknown.
+- **Minimum app version.** `server.busz_min_client_version` is what
+  `/api/busz/client` answers (`0.0.0` when unset).
 
 ## API
 
@@ -121,6 +123,13 @@ timetable:
   departures are its frequent lines, so only here, where every departure
   around is, can the rarer ones be kept. On Tüke's stops it lists the
   same lines at the same stops as the legacy server.
+- `GET /api/busz/search?text=[&place=&time=]` answers a search box in one
+  round trip: the routes whose number is or begins with the text, or whose
+  long name holds it without its accents (within 50 km of `place`), an
+  exact number first and the nearest first; trains by number (`IC 803`,
+  `803`), from MÁV's `trip_short_name`, not yet arrived and leaving within
+  a day; and `geocode`'s matches at `placeBias` 10, left out if it fails.
+- `GET /api/busz/client` is the oldest app version still served.
 
 ## Layout files
 

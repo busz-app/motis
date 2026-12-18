@@ -4281,6 +4281,77 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/busz/search:
+    get:
+      tags:
+        - busz
+      summary: Routes, trains and places matching a text, in one answer
+      description: |
+        For one round trip on a slow phone: the routes whose line number is
+        or begins with the text, or whose long name holds it (accents
+        optional; within 50 km of `place` if given), up to 15, an exact
+        number first and the nearest to `place` first among equals; the trains whose number it is
+        (`IC 803`, `803`), not yet arrived and leaving within a day; and the
+        geocoder's stops and places, biased to `place`. `places` is left
+        out when the geocoder fails.
+      operationId: buszSearch
+      parameters:
+        - name: text
+          in: query
+          required: true
+          description: What the rider typed.
+          schema:
+            type: string
+
+        - name: place
+          in: query
+          required: false
+          description: Optional. The map's centre, `lat,lon`, to rank by.
+          schema:
+            type: string
+
+        - name: time
+          in: query
+          required: false
+          description: Optional. When, for the trains; now when unset.
+          schema:
+            type: string
+            format: date-time
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The matches
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuszSearch'
+
+  /api/busz/client:
+    get:
+      tags:
+        - busz
+      summary: The oldest app version still served
+      operationId: buszClient
+      responses:
+        '200':
+          description: The version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuszClient'
+
   # --- end busz ------------------------------------------------------------
 
 components:
@@ -6316,6 +6387,73 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BuszLineDeparture'
+
+    BuszTrain:
+      type: object
+      required:
+        - tripId
+        - tripShortName
+        - routeId
+        - routeShortName
+        - headsign
+        - mode
+        - from
+        - to
+        - realTime
+        - cancelled
+      properties:
+        tripId:
+          type: string
+        tripShortName:
+          description: The train's number and name, `803 MECSEK InterCity`.
+          type: string
+        routeId:
+          type: string
+        routeShortName:
+          description: Its category, `IC`.
+          type: string
+        headsign:
+          type: string
+        mode:
+          $ref: '#/components/schemas/Mode'
+        from:
+          description: Its first stop, with its departure there.
+          $ref: '#/components/schemas/Place'
+        to:
+          description: Its last stop, with its arrival there.
+          $ref: '#/components/schemas/Place'
+        realTime:
+          type: boolean
+        cancelled:
+          type: boolean
+
+    BuszSearch:
+      type: object
+      required:
+        - routes
+        - trains
+      properties:
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszRoute'
+        trains:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszTrain'
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+
+    BuszClient:
+      type: object
+      required:
+        - minimumVersion
+      properties:
+        minimumVersion:
+          description: The oldest app version still served, `MAJOR.MINOR.PATCH`.
+          type: string
 
     # --- end busz ----------------------------------------------------------
 
