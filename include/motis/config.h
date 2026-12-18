@@ -101,6 +101,10 @@ struct config {
                                            {"ODM", false}}};
       std::optional<std::vector<rt>> rt_{};
       std::optional<std::string> default_timezone_{};
+
+      // busz: a YAML file laying the dataset's routes out (main paths,
+      // letters, notes, pattern names) where the derived layout won't do.
+      std::optional<std::string> busz_layout_{};
     };
 
     struct shapes_debug {

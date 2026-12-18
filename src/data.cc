@@ -1,5 +1,6 @@
 #include "motis/data.h"
 
+#include "motis/busz/layout.h"
 #include "motis/busz/patterns.h"
 #include "motis/busz/vehicles.h"
 
@@ -379,7 +380,10 @@ void data::load_busz_patterns() {
   auto const start = std::chrono::steady_clock::now();
   busz_patterns_ =
       std::make_unique<busz::patterns>(*tt_, *tags_, shapes_.get());
-  n::log(n::log_lvl::info, "motis.busz", "{} route patterns in {} ms",
+  busz_layouts_ = std::make_unique<busz::layouts>(
+      *tt_, *tags_, shapes_.get(), *busz_patterns_, config_);
+  n::log(n::log_lvl::info, "motis.busz",
+         "{} route patterns and their layouts in {} ms",
          busz_patterns_->patterns_.size(),
          std::chrono::duration_cast<std::chrono::milliseconds>(
              std::chrono::steady_clock::now() - start)

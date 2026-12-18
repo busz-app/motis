@@ -13,6 +13,7 @@ struct shapes_storage;
 }  // namespace nigiri
 
 namespace motis::busz {
+struct layouts;
 struct patterns;
 }  // namespace motis::busz
 
@@ -40,6 +41,7 @@ struct route {
   tag_lookup const& tags_;
   nigiri::shapes_storage const* shapes_;
   busz::patterns const& patterns_;
+  busz::layouts const& layouts_;
 };
 
 // GET /api/busz/pattern-timetable
@@ -56,6 +58,17 @@ struct pattern_timetable {
   tag_lookup const& tags_;
   std::shared_ptr<rt> const& rt_;
   busz::patterns const& patterns_;
+};
+
+// GET /api/busz/group-timetable
+struct group_timetable {
+  api::BuszGroupTimetable operator()(boost::urls::url_view const&) const;
+
+  nigiri::timetable const& tt_;
+  tag_lookup const& tags_;
+  std::shared_ptr<rt> const& rt_;
+  busz::patterns const& patterns_;
+  busz::layouts const& layouts_;
 };
 
 }  // namespace motis::busz::ep

@@ -4042,6 +4042,85 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/busz/group-timetable:
+    get:
+      tags:
+        - busz
+      summary: A route group's departures at one stop on one service date
+      description: |
+        Every departure the group's members make at the stop on the date,
+        as a printed stop timetable lists them: lettered unless the member
+        is the main path picked, other routes' members included. Each
+        letter's note says which lines carry it and what it means.
+      operationId: buszGroupTimetable
+      parameters:
+        - name: route
+          in: query
+          required: true
+          description: The route's id.
+          schema:
+            type: string
+
+        - name: group
+          in: query
+          required: true
+          description: The group's id, from `/api/busz/route`.
+          schema:
+            type: string
+
+        - name: stop
+          in: query
+          required: true
+          description: The stop id.
+          schema:
+            type: string
+
+        - name: date
+          in: query
+          required: true
+          description: The service date, `YYYY-MM-DD`.
+          schema:
+            type: string
+
+        - name: main
+          in: query
+          required: false
+          description: Optional. The main path picked; the group's first when unset.
+          schema:
+            type: string
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The departures
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuszGroupTimetable'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   # --- end busz ------------------------------------------------------------
 
 components:
@@ -5684,6 +5763,9 @@ components:
         directionId:
           type: integer
           description: GTFS `direction_id`, as most of its trips have it.
+        name:
+          type: string
+          description: The pattern's name, where the layout file gives one.
         headsign:
           type: string
           description: What most of its trips show at the first stop.
@@ -5695,19 +5777,6 @@ components:
             $ref: '#/components/schemas/Place'
         polyline:
           $ref: '#/components/schemas/EncodedPolyline'
-
-    BuszRouteDetails:
-      type: object
-      required:
-        - route
-        - patterns
-      properties:
-        route:
-          $ref: '#/components/schemas/BuszRoute'
-        patterns:
-          type: array
-          items:
-            $ref: '#/components/schemas/BuszPattern'
 
     BuszTimetableTime:
       type: object
@@ -5765,6 +5834,247 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BuszTimetableTrip'
+
+    BuszStopRef:
+      type: object
+      required:
+        - stopId
+        - name
+      properties:
+        stopId:
+          type: string
+        name:
+          type: string
+
+    BuszVariationEndKind:
+      type: string
+      enum:
+        - EARLIER
+        - BEYOND
+        - ELSEWHERE
+
+    BuszVariationEnd:
+      type: object
+      required:
+        - stopId
+        - name
+        - kind
+      properties:
+        stopId:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/BuszVariationEndKind'
+          description: |
+            Where this end lies against the main path's end on the same side:
+            `EARLIER` along the main path (it starts later or turns back
+            sooner), `BEYOND` past the main path's end (it starts before it
+            or runs on past it), `ELSEWHERE` off it.
+
+    BuszVariation:
+      type: object
+      required:
+        - via
+        - skips
+        - loop
+      description: |
+        How a pattern differs from the main path it is closest to, as facts
+        for the app to word: where it starts or ends instead (only when it
+        does), up to three places it serves that the main path doesn't
+        between the stops both serve, up to three of the main path's it
+        leaves out there, and whether it is a loop when the main path isn't.
+      properties:
+        start:
+          $ref: '#/components/schemas/BuszVariationEnd'
+        end:
+          $ref: '#/components/schemas/BuszVariationEnd'
+        via:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszStopRef'
+        skips:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszStopRef'
+        loop:
+          type: boolean
+
+    BuszMainPath:
+      type: object
+      required:
+        - id
+        - routeId
+        - line
+        - stops
+        - polyline
+      properties:
+        id:
+          type: string
+        patternId:
+          type: string
+          description: The pattern it is, when it is one.
+        routeId:
+          type: string
+          description: The route whose badge it shows, maybe another one's.
+        line:
+          type: string
+        color:
+          type: string
+        textColor:
+          type: string
+        name:
+          type: string
+          description: Its name, where the layout file gives one.
+        stops:
+          type: array
+          items:
+            $ref: '#/components/schemas/Place'
+        polyline:
+          $ref: '#/components/schemas/EncodedPolyline'
+
+    BuszGroupMember:
+      type: object
+      required:
+        - patternId
+        - routeId
+        - line
+      properties:
+        patternId:
+          type: string
+        routeId:
+          type: string
+        line:
+          type: string
+        letter:
+          type: string
+          description: What marks its departures; unset if printed unmarked.
+        note:
+          type: string
+          description: What the letter means, from the layout file.
+        variation:
+          $ref: '#/components/schemas/BuszVariation'
+
+    BuszRouteGroup:
+      type: object
+      required:
+        - id
+        - mainPaths
+        - members
+      properties:
+        id:
+          type: string
+          description: The direction (`0`, `1`), or the layout file's id.
+        mainPaths:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszMainPath'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszGroupMember'
+
+    BuszGroupDeparture:
+      type: object
+      required:
+        - tripId
+        - routeShortName
+        - scheduledTime
+        - realTime
+        - cancelled
+      properties:
+        tripId:
+          type: string
+        routeShortName:
+          type: string
+        letter:
+          type: string
+        scheduledTime:
+          type: string
+          format: date-time
+        time:
+          type: string
+          format: date-time
+          description: The realtime prediction, while the trip has one.
+        realTime:
+          type: boolean
+        cancelled:
+          type: boolean
+
+    BuszTimetableNote:
+      type: object
+      required:
+        - letter
+        - lines
+      properties:
+        letter:
+          type: string
+        lines:
+          type: array
+          description: The lines whose departures here carry the letter.
+          items:
+            type: string
+        note:
+          type: string
+        variation:
+          $ref: '#/components/schemas/BuszVariation'
+
+    BuszGroupTimetable:
+      type: object
+      required:
+        - routeId
+        - groupId
+        - stopId
+        - date
+        - departures
+        - notes
+      properties:
+        routeId:
+          type: string
+        groupId:
+          type: string
+        stopId:
+          type: string
+        date:
+          type: string
+        departures:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszGroupDeparture'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszTimetableNote'
+
+    BuszRouteDetails:
+      type: object
+      required:
+        - route
+        - patterns
+        - groups
+        - notes
+      properties:
+        route:
+          $ref: '#/components/schemas/BuszRoute'
+        patterns:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszPattern'
+        groups:
+          type: array
+          description: |
+            The route laid out as a timetable book does: a group per
+            direction (or one for a route of loops), each with the main
+            paths a rider picks between and every pattern its stop
+            timetable lists. Derived from the feed, or from the dataset's
+            layout file where it names the route.
+          items:
+            $ref: '#/components/schemas/BuszRouteGroup'
+        notes:
+          type: array
+          description: Standing notes for the route, from the layout file.
+          items:
+            type: string
 
     # --- end busz ----------------------------------------------------------
 

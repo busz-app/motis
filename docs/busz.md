@@ -88,3 +88,53 @@ timetable:
   every stop (departures, and the arrival at the last) and its realtime.
 - `/api/v6/stoptimes` takes `routeId`: only that route's departures or
   arrivals. With a whole day's `window`, a route's timetable at a stop.
+- `/api/busz/route` also lays the route out, as a timetable book does:
+  `groups`, one per direction or one for a route of loops, each with the
+  main paths a rider picks between and its `members`, every pattern whose
+  departures its stop timetable lists, lettered unless printed unmarked.
+  Derived, the main paths are the busiest pattern and any other running at
+  least half as many trips to or from other ends; every other pattern gets
+  a letter, by first departure then stop list, and a `variation`: where it
+  starts or ends instead of its closest main path, what it serves on the
+  way that the main path doesn't and what it leaves out, and whether it
+  loops, for the app to word in its own languages. On Tüke's routes this
+  picks 122 of the website's 136 main paths that are patterns of their own
+  route.
+- `GET /api/busz/group-timetable?route=&group=&stop=&date=[&main=]` is a
+  group's departures at a stop on a service date, other routes' members
+  included, the picked main path's own unmarked, with each letter's lines
+  and note or variation.
+
+## Layout files
+
+A dataset's `busz_layout` names a YAML file laying out the routes it names
+in place of the derived layout (Tüke's is `overrides/tuke.yaml` in
+busz-app/server, written once from the operator's website). Everything is
+keyed by the feed's own ids and stop lists:
+
+```yaml
+routes:
+  "400":                      # route_id
+    notes: ["…"]
+    groups:
+      - id: O
+        mains:                # a pattern's stops, or any stops: drawn
+          - name: "…"         # along the dataset's shapes
+            route: "472"      # whose pattern, or badge; the route's own if unset
+            line: "4Y"        # the badge's text, if not the route's
+            stops: ["54903", …]
+        members:              # whose departures the stop timetable lists
+          - route: "460"
+            stops: [ … ]
+            letter: A
+            note: "…"
+            trips: [ … ]      # only these of its trips, if set
+names:                        # pattern names
+  - route: "400"
+    stops: [ … ]
+    name: "…"
+```
+
+A member without `trips` covers the pattern's trips that no other member of
+the group names. The load logs how many entries the timetable lacks; a
+route left with no group keeps the derived one.

@@ -129,7 +129,10 @@ patterns::patterns(n::timetable const& tt,
           return std::tie(a.first_dep_, a.id_) < std::tie(b.first_dep_, b.id_);
         });
 
-        auto p = pattern{.src_ = src, .route_ = r, .stops_ = stops};
+        auto p = pattern{.src_ = src,
+                         .route_ = r,
+                         .stops_ = stops,
+                         .first_dep_ = trips.front().first_dep_};
         auto headsigns = std::vector<n::translation_idx_t>{};
         auto shaped = std::vector<n::scoped_shape_idx_t>{};
         auto directions = std::vector<bool>{};

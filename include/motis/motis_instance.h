@@ -154,6 +154,7 @@ struct motis_instance {
     GET<busz::ep::routes>("/api/busz/routes", d);
     GET<busz::ep::route>("/api/busz/route", d);
     GET<busz::ep::pattern_timetable>("/api/busz/pattern-timetable", d);
+    GET<busz::ep::group_timetable>("/api/busz/group-timetable", d);
 
     if (!c.requires_rt_timetable_updates()) {
       // Elevator updates are not compatible with RT-updates.

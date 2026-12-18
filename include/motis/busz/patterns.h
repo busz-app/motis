@@ -30,6 +30,7 @@ struct pattern {
   // By first departure in the feed's own times, then trip id: a timetable's
   // rows.
   std::vector<nigiri::trip_idx_t> trips_;
+  nigiri::duration_t first_dep_{};  // the first trip's
 
   // What most trips say.
   bool direction_{false};

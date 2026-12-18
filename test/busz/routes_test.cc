@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <fstream>
 
 #include "utl/init_from.h"
 
@@ -208,4 +209,202 @@ TEST(busz, routes) {
       EXPECT_EQ("tuke_R2", st.routeId_);
     }
   }
+}
+
+TEST(busz, route_layout) {
+  auto ec = std::error_code{};
+  std::filesystem::remove_all("test/data_busz_layout", ec);
+  std::filesystem::create_directories("test/data_busz_layout", ec);
+
+  // The 2's outbound laid out by hand: its main path, one drawn across
+  // stops no pattern runs, T2 of the main path's pattern lettered apart, the
+  // turn at B lettered with a note, and the 3, another route, listed with
+  // its own letter. One trip and one stop list match nothing.
+  auto const layout = std::string{"test/data_busz_layout/tuke.yaml"};
+  {
+    auto out = std::ofstream{layout};
+    out << R"(routes:
+  R2:
+    notes:
+      - "A 3-as is megáll a Mecsek Áruháznál."
+    groups:
+      - id: O
+        mains:
+          - name: "Uránváros ▶︎ Főpályaudvar"
+            stops: [A, B, C]
+          - line: "2A"
+            stops: [A, C]
+        members:
+          - route: R2
+            stops: [A, B, C]
+          - route: R2
+            stops: [A, B, C]
+            letter: E
+            note: "Esti járat"
+            trips: [T2, T9]
+          - route: R2
+            stops: [A, B]
+            letter: F
+            note: "Mecsek Áruházig"
+          - route: R3
+            stops: [C, B, A]
+            letter: "3"
+          - route: R2
+            stops: [A, Z]
+names:
+  - route: R2
+    stops: [A, B]
+    name: "Uránváros ▶︎ Mecsek Áruház"
+)";
+  }
+
+  auto const c = config{
+      .timetable_ =
+          config::timetable{.first_day_ = "2026-12-16",
+                            .num_days_ = 3,
+                            .datasets_ = {{"tuke",
+                                           {.path_ = kGTFS,
+                                            .busz_layout_ = layout}}}},
+      .street_routing_ = false};
+  import(c, "test/data_busz_layout");
+  auto d = data{"test/data_busz_layout", c};
+  d.init_rtt(date::sys_days{2026_y / December / 17});
+
+  auto const route = utl::init_from<busz::ep::route>(d).value();
+  auto const timetable = utl::init_from<busz::ep::group_timetable>(d).value();
+
+  {
+    // R3 is derived: one direction, one pattern, its only main path.
+    auto const res = route("/api/busz/route?id=tuke_R3");
+    ASSERT_EQ(1U, res.groups_.size());
+    EXPECT_EQ("0", res.groups_[0].id_);
+    ASSERT_EQ(1U, res.groups_[0].mainPaths_.size());
+    EXPECT_EQ("3", res.groups_[0].mainPaths_[0].line_);
+    EXPECT_TRUE(res.notes_.empty());
+  }
+
+  auto const res = route("/api/busz/route?id=tuke_R2");
+  EXPECT_EQ(std::vector<std::string>{"A 3-as is megáll a Mecsek Áruháznál."},
+            res.notes_);
+  auto const named = std::ranges::find(res.patterns_, "tuke_R2-bcfd80d6",
+                                       &api::BuszPattern::id_);
+  ASSERT_NE(end(res.patterns_), named);
+  EXPECT_EQ("Uránváros ▶︎ Mecsek Áruház", named->name_);
+
+  ASSERT_EQ(1U, res.groups_.size());
+  auto const& g = res.groups_[0];
+  EXPECT_EQ("O", g.id_);
+  ASSERT_EQ(2U, g.mainPaths_.size());
+  EXPECT_EQ("tuke_R2-726abf1d", g.mainPaths_[0].id_);
+  EXPECT_EQ("tuke_R2-726abf1d", g.mainPaths_[0].patternId_);
+  EXPECT_EQ("Uránváros ▶︎ Főpályaudvar", g.mainPaths_[0].name_);
+  EXPECT_EQ("2", g.mainPaths_[0].line_);
+  EXPECT_EQ("0055a5", g.mainPaths_[0].color_);
+  auto const& drawn = g.mainPaths_[1];
+  EXPECT_FALSE(drawn.patternId_.has_value());
+  EXPECT_EQ("2A", drawn.line_);
+  EXPECT_TRUE(drawn.id_.starts_with("tuke_R2-main-"));
+  EXPECT_EQ(2U, drawn.stops_.size());
+  EXPECT_GE(drawn.polyline_.length_, 2);
+  ASSERT_EQ(4U, g.members_.size());  // A-Z isn't a pattern
+  EXPECT_EQ("E", g.members_[1].letter_);
+  EXPECT_EQ("F", g.members_[2].letter_);
+  EXPECT_EQ("Mecsek Áruházig", g.members_[2].note_);
+  EXPECT_EQ("tuke_R3", g.members_[3].routeId_);
+  EXPECT_EQ("3", g.members_[3].line_);
+
+  {
+    // At Uránváros: T1 of the main path unmarked, T2 and the turn at B
+    // lettered. The 3 ends there, so lists nothing.
+    auto const tt = timetable(
+        "/api/busz/group-timetable?route=tuke_R2&group=O&stop=tuke_A"
+        "&date=2026-12-17");
+    auto got = std::vector<std::pair<std::string, std::string>>{};
+    for (auto const& x : tt.departures_) {
+      got.emplace_back(x.tripId_, x.letter_.value_or(""));
+    }
+    EXPECT_EQ((std::vector<std::pair<std::string, std::string>>{
+                  {"20261217_10:00_tuke_T1", ""},
+                  {"20261217_11:00_tuke_T2", "E"},
+                  {"20261217_13:00_tuke_T4", "F"}}),
+              got);
+    ASSERT_EQ(2U, tt.notes_.size());
+    EXPECT_EQ("E", tt.notes_[0].letter_);
+    EXPECT_EQ("Esti járat", tt.notes_[0].note_);
+    EXPECT_EQ("F", tt.notes_[1].letter_);
+    EXPECT_EQ(std::vector<std::string>{"2"}, tt.notes_[1].lines_);
+    EXPECT_EQ("Mecsek Áruházig", tt.notes_[1].note_);
+  }
+
+  {
+    // At Mecsek Áruház the 3 departs too, under its letter.
+    auto const tt = timetable(
+        "/api/busz/group-timetable?route=tuke_R2&group=O&stop=tuke_B"
+        "&date=2026-12-17");
+    ASSERT_EQ(3U, tt.departures_.size());  // T4 ends there
+    auto const& x1 = tt.departures_[1];  // between T1's 10:05 and T2's 11:05
+    EXPECT_EQ("20261217_10:20_tuke_X1", x1.tripId_);
+    EXPECT_EQ("3", x1.letter_);
+    EXPECT_EQ("3", x1.routeShortName_);
+    EXPECT_EQ(at(10, 30), x1.scheduledTime_.time_);
+  }
+
+  EXPECT_ANY_THROW(timetable(
+      "/api/busz/group-timetable?route=tuke_R2&group=V&stop=tuke_A"
+      "&date=2026-12-17"));
+}
+
+TEST(busz, derived_layout) {
+  auto ec = std::error_code{};
+  std::filesystem::remove_all("test/data_busz_derived", ec);
+
+  auto const c = config{
+      .timetable_ = config::timetable{.first_day_ = "2026-12-16",
+                                      .num_days_ = 3,
+                                      .datasets_ = {{"tuke", {.path_ = kGTFS}}}},
+      .street_routing_ = false};
+  import(c, "test/data_busz_derived");
+  auto d = data{"test/data_busz_derived", c};
+  d.init_rtt(date::sys_days{2026_y / December / 17});
+
+  // Outbound: A-B-C its main path, the turn at B lettered A and described
+  // as ending sooner, at Mecsek Áruház. Inbound: C-B-A alone.
+  auto const route = utl::init_from<busz::ep::route>(d).value();
+  auto const res = route("/api/busz/route?id=tuke_R2");
+  ASSERT_EQ(2U, res.groups_.size());
+  auto const& out = res.groups_[0];
+  EXPECT_EQ("0", out.id_);
+  ASSERT_EQ(1U, out.mainPaths_.size());
+  EXPECT_EQ("tuke_R2-726abf1d", out.mainPaths_[0].id_);
+  ASSERT_EQ(2U, out.members_.size());
+  EXPECT_FALSE(out.members_[0].letter_.has_value());
+  auto const& turn = out.members_[1];
+  EXPECT_EQ("tuke_R2-bcfd80d6", turn.patternId_);
+  EXPECT_EQ("A", turn.letter_);
+  ASSERT_TRUE(turn.variation_.has_value());
+  EXPECT_FALSE(turn.variation_->start_.has_value());
+  ASSERT_TRUE(turn.variation_->end_.has_value());
+  EXPECT_EQ("Mecsek Áruház", turn.variation_->end_->name_);
+  EXPECT_EQ(api::BuszVariationEndKindEnum::EARLIER,
+            turn.variation_->end_->kind_);
+  EXPECT_TRUE(turn.variation_->via_.empty());
+  EXPECT_FALSE(turn.variation_->loop_);
+
+  EXPECT_EQ("1", res.groups_[1].id_);
+  EXPECT_EQ("tuke_R2-604b1f1d", res.groups_[1].mainPaths_[0].id_);
+
+  auto const timetable = utl::init_from<busz::ep::group_timetable>(d).value();
+  auto const tt = timetable(
+      "/api/busz/group-timetable?route=tuke_R2&group=0&stop=tuke_A"
+      "&date=2026-12-17");
+  ASSERT_EQ(3U, tt.departures_.size());
+  EXPECT_EQ("A", tt.departures_[2].letter_);
+  ASSERT_EQ(1U, tt.notes_.size());
+  ASSERT_TRUE(tt.notes_[0].variation_.has_value());
+  EXPECT_FALSE(tt.notes_[0].note_.has_value());
+
+  // Only a main path can be picked.
+  EXPECT_ANY_THROW(timetable(
+      "/api/busz/group-timetable?route=tuke_R2&group=0&stop=tuke_A"
+      "&date=2026-12-17&main=tuke_R2-bcfd80d6"));
 }
