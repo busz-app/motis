@@ -6,6 +6,7 @@
 #include "adr/typeahead.h"
 
 #include "motis/adr_extend_tt.h"
+#include "motis/busz/search.h"
 #include "motis/parse_location.h"
 #include "motis/place.h"
 #include "motis/server.h"
@@ -50,6 +51,9 @@ api::stops_response stops::operator()(boost::urls::url_view const& url) const {
                                          tz_, query.language_, tt_location{l}),
                                 api_version);
       p.modes_ = to_modes(location_clasz_mask, 5);
+      if (query.withRoutes_) {  // busz
+        p.routeShortNames_ = busz::route_short_names(tt_, l, query.language_);
+      }
 
       utl::verify<net::too_many_exception>(res.size() < max_results,
                                            "too many stops");

@@ -1,6 +1,8 @@
 #include "motis/busz/search.h"
 
 #include <charconv>
+#include <optional>
+#include <set>
 
 #include "nigiri/timetable.h"
 
@@ -95,6 +97,46 @@ std::string fold(std::string_view const s) {
     out.push_back(s[i]);  // the rest goes through as it is
     ++i;
   }
+  return out;
+}
+
+std::vector<std::string> route_short_names(n::timetable const& tt,
+                                           n::location_idx_t const l,
+                                           n::lang_t const& lang) {
+  auto names = std::set<std::string>{};
+  // Every transport: nigiri files trips with the same stops and class as
+  // one route whatever their own route, the 1's and the 5's alike.
+  auto seen = std::set<std::pair<n::source_idx_t, n::route_id_idx_t>>{};
+  for (auto const r : tt.location_routes_[l]) {
+    for (auto const t : tt.route_transport_ranges_[r]) {
+      for (auto const section : tt.transport_to_trip_section_[t]) {
+        for (auto const trip : tt.merged_trips_[section]) {
+          auto const src = tt.trip_id_src_[tt.trip_ids_[trip].front()];
+          auto const route = tt.trip_route_id_[trip];
+          if (seen.emplace(src, route).second) {
+            names.emplace(tt.translate(
+                lang, tt.route_ids_[src].route_id_short_names_[route]));
+          }
+        }
+      }
+    }
+  }
+  auto out = std::vector<std::string>{begin(names), end(names)};
+  auto const number = [](std::string const& s) -> std::optional<long> {
+    auto x = 0L;
+    auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), x);
+    return ec == std::errc{} && end == s.data() + s.size() ? std::optional{x}
+                                                           : std::nullopt;
+  };
+  std::ranges::stable_sort(
+      out, [&](std::string const& a, std::string const& b) {
+        auto const na = number(a);
+        auto const nb = number(b);
+        if (na.has_value() != nb.has_value()) {
+          return na.has_value();
+        }
+        return na.has_value() && *na != *nb ? *na < *nb : a < b;
+      });
   return out;
 }
 

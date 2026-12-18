@@ -1,6 +1,7 @@
 #include "gtest/gtest.h"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "motis/busz/endpoints/nearby.h"
 #include "motis/config.h"
 #include "motis/data.h"
+#include "motis/endpoints/map/stops.h"
 #include "motis/import.h"
 
 using namespace std::chrono_literals;
@@ -214,5 +216,23 @@ TEST(busz, nearby) {
                                         "20261217_09:55_tuke_E1",
                                         "20261217_10:00_tuke_A1"}),
               trips);
+  }
+
+  {
+    // The map's stops with the lines calling there, setting down included.
+    auto const map_stops = utl::init_from<ep::stops>(d).value();
+    auto const stops = map_stops(
+        "/api/v6/map/stops?min=46.06,18.19&max=46.08,18.21&withRoutes=true");
+    auto got = std::map<std::string, std::vector<std::string>>{};
+    for (auto const& s : stops) {
+      got[s.stopId_.value()] =
+          s.routeShortNames_.value_or(std::vector<std::string>{});
+    }
+    EXPECT_EQ((std::map<std::string, std::vector<std::string>>{
+                  {"tuke_P", {"1", "7"}}, {"tuke_Q", {"1", "5", "7"}}}),
+              got);
+    EXPECT_FALSE(map_stops("/api/v6/map/stops?min=46.06,18.19&max=46.08,18.21")
+                     .front()
+                     .routeShortNames_.has_value());
   }
 }

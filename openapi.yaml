@@ -3221,6 +3221,16 @@ paths:
             items:
               $ref: '#/components/schemas/Mode'
 
+        - name: withRoutes
+          in: query
+          required: false
+          description: |
+            busz: Optional. Each stop with the short names of the routes
+            calling there (`routeShortNames`). Ungrouped only.
+          schema:
+            type: boolean
+            default: false
+
         - name: language
           in: query
           required: false
@@ -5117,6 +5127,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Mode"
+        routeShortNames:
+          description: |
+            busz: the routes calling at the stop, by short name, in line
+            order. Only from `/api/v6/map/stops` with `withRoutes`.
+          type: array
+          items:
+            type: string
         bearing:
           description: |
             busz: the direction of travel of the road the stop serves, in
