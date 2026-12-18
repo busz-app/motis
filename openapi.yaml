@@ -3225,8 +3225,8 @@ paths:
           in: query
           required: false
           description: |
-            busz: Optional. Each stop with the short names of the routes
-            calling there (`routeShortNames`). Ungrouped only.
+            busz: Optional. Each stop with the routes calling there
+            (`routes`). Ungrouped only.
           schema:
             type: boolean
             default: false
@@ -5013,6 +5013,22 @@ components:
         - NONE
         - COMPULSORY
 
+    BuszStopRoute:
+      description: |
+        busz: a route calling at a stop, as its badge draws it.
+      type: object
+      required:
+        - shortName
+      properties:
+        shortName:
+          type: string
+        color:
+          description: GTFS `route_color`, hex without `#`; absent if unset.
+          type: string
+        textColor:
+          description: GTFS `route_text_color`, hex without `#`; absent if unset.
+          type: string
+
     Place:
       type: object
       required:
@@ -5127,13 +5143,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Mode"
-        routeShortNames:
+        routes:
           description: |
-            busz: the routes calling at the stop, by short name, in line
-            order. Only from `/api/v6/map/stops` with `withRoutes`.
+            busz: the routes calling at the stop, in line order by short
+            name. Only from `/api/v6/map/stops` with `withRoutes`.
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/BuszStopRoute'
         bearing:
           description: |
             busz: the direction of travel of the road the stop serves, in

@@ -52,7 +52,7 @@ api::stops_response stops::operator()(boost::urls::url_view const& url) const {
                                 api_version);
       p.modes_ = to_modes(location_clasz_mask, 5);
       if (query.withRoutes_) {  // busz
-        p.routeShortNames_ = busz::route_short_names(tt_, l, query.language_);
+        p.routes_ = busz::stop_routes(tt_, l, query.language_);
       }
 
       utl::verify<net::too_many_exception>(res.size() < max_results,

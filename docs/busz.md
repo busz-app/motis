@@ -73,8 +73,9 @@ timetable:
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
   fresh position, and `patternId` and `patternName`: the pattern its trip
   runs, and its name where the route's layout gives one.
-- `/api/v6/map/stops` takes `withRoutes`: each stop with the short names of
-  the routes calling there (`routeShortNames`), numbers first in order.
+- `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
+  there (`routes`: short name, colour and text colour), numbers first in
+  order.
 - `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the
   vehicle is on starts at the fix, at the fix's time to the second, and
   arrives at the next stop no sooner than the rest of the way allows. The

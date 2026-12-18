@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "fmt/format.h"
+
 #include "utl/init_from.h"
 
 #ifdef NO_DATA
@@ -46,10 +48,10 @@ Q,Quittner tér,46.0727,18.2000,0,
 Z,Zsolnay,46.1000,18.2000,0,
 
 # routes.txt
-route_id,agency_id,route_short_name,route_long_name,route_type
-R1,TUKE,1,Petőfi utca - Zsolnay,3
-R5,TUKE,5,,3
-R7,TUKE,7,,3
+route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color
+R1,TUKE,1,Petőfi utca - Zsolnay,3,2fb457,FFFFFF
+R5,TUKE,5,,3,,
+R7,TUKE,7,,3,E3000F,ffffff
 
 # trips.txt
 route_id,service_id,trip_id,trip_headsign
@@ -219,20 +221,27 @@ TEST(busz, nearby) {
   }
 
   {
-    // The map's stops with the lines calling there, setting down included.
+    // The map's stops with the lines calling there and their colours,
+    // setting down included; the 5 has none.
     auto const map_stops = utl::init_from<ep::stops>(d).value();
     auto const stops = map_stops(
         "/api/v6/map/stops?min=46.06,18.19&max=46.08,18.21&withRoutes=true");
     auto got = std::map<std::string, std::vector<std::string>>{};
     for (auto const& s : stops) {
-      got[s.stopId_.value()] =
-          s.routeShortNames_.value_or(std::vector<std::string>{});
+      for (auto const& r :
+           s.routes_.value_or(std::vector<api::BuszStopRoute>{})) {
+        got[s.stopId_.value()].emplace_back(
+            fmt::format("{} {}/{}", r.shortName_, r.color_.value_or("-"),
+                        r.textColor_.value_or("-")));
+      }
     }
     EXPECT_EQ((std::map<std::string, std::vector<std::string>>{
-                  {"tuke_P", {"1", "7"}}, {"tuke_Q", {"1", "5", "7"}}}),
+                  {"tuke_P", {"1 2fb457/ffffff", "7 e3000f/ffffff"}},
+                  {"tuke_Q",
+                   {"1 2fb457/ffffff", "5 -/-", "7 e3000f/ffffff"}}}),
               got);
     EXPECT_FALSE(map_stops("/api/v6/map/stops?min=46.06,18.19&max=46.08,18.21")
                      .front()
-                     .routeShortNames_.has_value());
+                     .routes_.has_value());
   }
 }

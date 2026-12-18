@@ -3,6 +3,7 @@
 #include <charconv>
 #include <optional>
 #include <set>
+#include <tuple>
 
 #include "nigiri/timetable.h"
 
@@ -100,10 +101,13 @@ std::string fold(std::string_view const s) {
   return out;
 }
 
-std::vector<std::string> route_short_names(n::timetable const& tt,
-                                           n::location_idx_t const l,
-                                           n::lang_t const& lang) {
-  auto names = std::set<std::string>{};
+std::vector<api::BuszStopRoute> stop_routes(n::timetable const& tt,
+                                            n::location_idx_t const l,
+                                            n::lang_t const& lang) {
+  // Each route once by name and colours: two feeds' "1" in the same green
+  // draw one badge.
+  using key = std::tuple<std::string, std::uint32_t, std::uint32_t>;
+  auto routes = std::set<key>{};
   // Every transport: nigiri files trips with the same stops and class as
   // one route whatever their own route, the 1's and the 5's alike.
   auto seen = std::set<std::pair<n::source_idx_t, n::route_id_idx_t>>{};
@@ -114,30 +118,45 @@ std::vector<std::string> route_short_names(n::timetable const& tt,
           auto const src = tt.trip_id_src_[tt.trip_ids_[trip].front()];
           auto const route = tt.trip_route_id_[trip];
           if (seen.emplace(src, route).second) {
-            names.emplace(tt.translate(
-                lang, tt.route_ids_[src].route_id_short_names_[route]));
+            auto const& ids = tt.route_ids_[src];
+            auto const colors = ids.route_id_colors_[route];
+            routes.emplace(
+                std::string{
+                    tt.translate(lang, ids.route_id_short_names_[route])},
+                to_idx(colors.color_), to_idx(colors.text_color_));
           }
         }
       }
     }
   }
-  auto out = std::vector<std::string>{begin(names), end(names)};
+  auto out = std::vector<key>{begin(routes), end(routes)};
   auto const number = [](std::string const& s) -> std::optional<long> {
     auto x = 0L;
     auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), x);
     return ec == std::errc{} && end == s.data() + s.size() ? std::optional{x}
                                                            : std::nullopt;
   };
-  std::ranges::stable_sort(
-      out, [&](std::string const& a, std::string const& b) {
-        auto const na = number(a);
-        auto const nb = number(b);
-        if (na.has_value() != nb.has_value()) {
-          return na.has_value();
-        }
-        return na.has_value() && *na != *nb ? *na < *nb : a < b;
-      });
-  return out;
+  // Stable over the set's order: one name's colours keep a fixed order.
+  std::ranges::stable_sort(out, [&](key const& ka, key const& kb) {
+    auto const& a = std::get<0>(ka);
+    auto const& b = std::get<0>(kb);
+    auto const na = number(a);
+    auto const nb = number(b);
+    if (na.has_value() != nb.has_value()) {
+      return na.has_value();
+    }
+    return na.has_value() && *na != *nb ? *na < *nb : a < b;
+  });
+  auto api_routes = std::vector<api::BuszStopRoute>{};
+  api_routes.reserve(out.size());
+  for (auto& [name, color, text_color] : out) {
+    auto r = api::BuszStopRoute{};
+    r.shortName_ = std::move(name);
+    r.color_ = n::to_str(n::color_t{color});
+    r.textColor_ = n::to_str(n::color_t{text_color});
+    api_routes.emplace_back(std::move(r));
+  }
+  return api_routes;
 }
 
 train_numbers::train_numbers(n::timetable const& tt) {

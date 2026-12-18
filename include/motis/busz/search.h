@@ -7,6 +7,8 @@
 
 #include "nigiri/types.h"
 
+#include "motis-api/motis-api.h"
+
 namespace nigiri {
 struct timetable;
 }  // namespace nigiri
@@ -18,11 +20,12 @@ namespace motis::busz {
 // the same letters.
 std::string fold(std::string_view);
 
-// The routes calling at a stop, by short name, in line order: 2, 4, 4Y,
-// 10, then the rest as text.
-std::vector<std::string> route_short_names(nigiri::timetable const&,
-                                           nigiri::location_idx_t,
-                                           nigiri::lang_t const&);
+// The routes calling at a stop with their colours, in line order by short
+// name: 2, 4, 4Y, 10, then the rest as text. Routes alike in name and
+// colours show once.
+std::vector<api::BuszStopRoute> stop_routes(nigiri::timetable const&,
+                                            nigiri::location_idx_t,
+                                            nigiri::lang_t const&);
 
 // The trains by number: the leading digits of a rail trip's short name, as
 // MÁV writes them ("37630 személyvonat").
