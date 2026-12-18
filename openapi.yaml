@@ -4352,6 +4352,80 @@ paths:
               schema:
                 $ref: '#/components/schemas/BuszClient'
 
+  /api/busz/alerts:
+    get:
+      tags:
+        - busz
+      summary: The news, as the realtime feeds' alerts
+      description: |
+        The alerts naming routes, stops or agencies (one naming only trips
+        is a note on those, not news), active, upcoming or ended in the
+        last 30 days, newest first by when they are shown from. An alert's
+        `id` is derived from its text and start, MOTIS keeping no entity
+        id, so it stays while the alert does and changes when it is edited. The description is Markdown:
+        paragraphs, `**bold**`, `*italic*`, `[links](…)` and `-` or `1.`
+        list items.
+      operationId: buszAlerts
+      parameters:
+        - name: near
+          in: query
+          required: false
+          description: |
+            Optional. `lat,lon`: only alerts naming a stop, a route or an
+            agency serving a stop within `radius` of it.
+          schema:
+            type: string
+
+        - name: radius
+          in: query
+          required: false
+          description: Optional. Metres around `near`. Default 30000.
+          schema:
+            type: number
+
+        - name: agency
+          in: query
+          required: false
+          description: Optional. Only this agency's, by its `agency_id`.
+          schema:
+            type: string
+
+        - name: time
+          in: query
+          required: false
+          description: Optional. As of when; now when unset.
+          schema:
+            type: string
+            format: date-time
+
+        - name: language
+          in: query
+          required: false
+          description: |
+            language tags as used in OpenStreetMap / GTFS
+            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+      responses:
+        '200':
+          description: The alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BuszAlert'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   # --- end busz ------------------------------------------------------------
 
 components:
@@ -6454,6 +6528,33 @@ components:
         minimumVersion:
           description: The oldest app version still served, `MAJOR.MINOR.PATCH`.
           type: string
+
+    BuszAlert:
+      type: object
+      required:
+        - id
+        - alert
+        - agencyIds
+        - routeIds
+        - stopIds
+      properties:
+        id:
+          type: string
+        alert:
+          $ref: '#/components/schemas/Alert'
+        agencyIds:
+          description: The agencies it names, whose routes it names, or calling at the stops it names.
+          type: array
+          items:
+            type: string
+        routeIds:
+          type: array
+          items:
+            type: string
+        stopIds:
+          type: array
+          items:
+            type: string
 
     # --- end busz ----------------------------------------------------------
 

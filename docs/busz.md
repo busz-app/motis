@@ -130,6 +130,12 @@ timetable:
   `803`), from MÁV's `trip_short_name`, not yet arrived and leaving within
   a day; and `geocode`'s matches at `placeBias` 10, left out if it fails.
 - `GET /api/busz/client` is the oldest app version still served.
+- `GET /api/busz/alerts[?near=&radius=&agency=&language=]` is every alert
+  that names a route, a stop or an agency, newest first, in force or ended
+  less than 30 days ago, each with the agencies, routes and stops it is
+  about and an `id` that stays while its words and start do. `near` keeps
+  those about something within `radius` (30 km by default) of it; `agency`
+  those about that agency's service.
 
 ## Layout files
 
