@@ -1,5 +1,6 @@
 #include "motis/data.h"
 
+#include "motis/busz/bearings.h"
 #include "motis/busz/layout.h"
 #include "motis/busz/patterns.h"
 #include "motis/busz/vehicles.h"
@@ -327,7 +328,11 @@ data::data(std::filesystem::path p, config const& c)
 #endif
 }
 
-data::~data() = default;
+data::~data() {
+  if (busz_bearings_ != nullptr && tt_ != nullptr) {  // busz
+    busz::unregister_bearings(tt_.get());
+  }
+}
 data::data(data&&) = default;
 data& data::operator=(data&&) = default;
 
@@ -382,6 +387,8 @@ void data::load_busz_patterns() {
       std::make_unique<busz::patterns>(*tt_, *tags_, shapes_.get());
   busz_layouts_ = std::make_unique<busz::layouts>(
       *tt_, *tags_, shapes_.get(), *busz_patterns_, config_);
+  busz_bearings_ = std::make_unique<busz::bearings>(*tt_, *tags_, config_);
+  busz::register_bearings(tt_.get(), busz_bearings_.get());
   n::log(n::log_lvl::info, "motis.busz",
          "{} route patterns and their layouts in {} ms",
          busz_patterns_->patterns_.size(),

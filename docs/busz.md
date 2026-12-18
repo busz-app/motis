@@ -54,6 +54,11 @@ timetable:
   time: at a stop while it waits there, else along the shape by the share
   of the time between two stops that has passed. Only runs with realtime
   data are placed, and a run with a real fix is never also estimated.
+- **Stop bearings.** A dataset's `stop_bearings.txt` (`stop_id,bearing`,
+  written by busz.app's feedprep) gives each stop the direction of travel
+  of the road it serves, in degrees clockwise from north. Every `Place` of
+  a stop carries it as `bearing`, absent where the feed has none: 0 is
+  north, not unknown.
 
 ## API
 

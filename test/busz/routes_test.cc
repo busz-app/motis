@@ -75,6 +75,11 @@ X1,10:35:00,10:35:00,A,3
 # calendar_dates.txt
 service_id,date,exception_type
 S,20261217,1
+
+# stop_bearings.txt
+stop_id,bearing
+A,95
+B,0
 )";
 
 // 10:00 in Pécs is 09:00 UTC in December.
@@ -151,6 +156,9 @@ TEST(busz, routes) {
     ASSERT_EQ(3U, main.stops_.size());
     EXPECT_EQ("tuke_A", main.stops_[0].stopId_);
     EXPECT_EQ("Főpályaudvar", main.stops_[2].name_);
+    EXPECT_EQ(95.0, main.stops_[0].bearing_);
+    EXPECT_EQ(0.0, main.stops_[1].bearing_);  // north, not unknown
+    EXPECT_FALSE(main.stops_[2].bearing_.has_value());
     EXPECT_EQ(3, main.polyline_.length_);
 
     EXPECT_EQ("tuke_R2-bcfd80d6", res.patterns_[1].id_);

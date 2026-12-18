@@ -1,5 +1,7 @@
 #include "motis/place.h"
 
+#include "motis/busz/bearings.h"
+
 #include <variant>
 
 #include "utl/verify.h"
@@ -175,7 +177,7 @@ api::Place to_place(n::timetable const* tt,
             auto const p = tt->locations_.get_root_idx(l);
             auto const timezone = get_tz(*tt, ae, tz_map, p);
 
-            return {
+            auto out = api::Place{
                 .name_ = std::string{tt->translate(
                     lang, tt->locations_.names_.at(p))},
                 .stopId_ = tags->id(*tt, l),
@@ -202,6 +204,8 @@ api::Place to_place(n::timetable const* tt,
                               ae->place_clasz_.at(ae->location_place_.at(p)),
                               5)}
                         : std::nullopt};
+            out.bearing_ = busz::stop_bearing(*tt, l);  // busz
+            return out;
           }},
       l);
 }

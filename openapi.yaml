@@ -4812,6 +4812,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Mode"
+        bearing:
+          description: |
+            busz: the direction of travel of the road the stop serves, in
+            degrees clockwise from north, where the feed gives one
+            (`stop_bearings.txt`). Absent when unknown; never zeroed.
+          type: number
 
     ReachablePlace:
       description: Place reachable by One-to-All
