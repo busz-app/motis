@@ -242,6 +242,21 @@ TEST(busz, vehicles) {
   }
 
   {
+    // Only the modes asked for: the 2 is a bus.
+    EXPECT_EQ(1U, vehicles_ep("?min=46.0,18.1&max=46.1,18.3&modes=BUS").size());
+    EXPECT_EQ(1U, vehicles_ep("?min=46.0,18.1&max=46.1,18.3&modes=RAIL,BUS")
+                      .size());
+    EXPECT_TRUE(vehicles_ep("?min=46.0,18.1&max=46.1,18.3&modes=RAIL").empty());
+
+    // Out of service, by the route it names; one naming none is left out.
+    auto const res = vehicles_ep(
+        "?min=46.0,18.1&max=46.1,18.3&zoom=15&outOfServiceZoom=15&modes=BUS");
+    ASSERT_EQ(2U, res.size());
+    EXPECT_EQ(end(res), std::ranges::find(res, std::string{"tuke_401"},
+                                          &api::BuszVehicle::id_));
+  }
+
+  {
     // Outside the box.
     EXPECT_TRUE(vehicles_ep("?min=47.0,19.0&max=47.1,19.1").empty());
   }

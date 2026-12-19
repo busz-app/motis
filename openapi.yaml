@@ -3888,6 +3888,20 @@ paths:
           schema:
             type: number
 
+        - name: modes
+          in: query
+          required: false
+          description: |
+            Optional. Only the vehicles on a trip of these modes, as
+            `/api/v6/map/stops` takes them (`RAIL` is every train), or out
+            of service on a route of these modes. A vehicle on no route is
+            left out. Without it, every vehicle.
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/Mode'
+          explode: false
+
         - name: language
           in: query
           required: false

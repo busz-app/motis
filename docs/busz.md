@@ -68,7 +68,8 @@ timetable:
   vehicles in a box, each with its trip's id, route, colours, mode, agency,
   headsign at its next stop and delay. Vehicles out of service come back
   only when `zoom` is at least `outOfServiceZoom`; they keep the route their
-  feed names, if any.
+  feed names, if any. `modes` (as `/api/v6/map/stops` takes them) keeps
+  only the vehicles whose trip, or else route, is of one of them.
   Estimated ones say `estimated`.
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
   fresh position, and `patternId` and `patternName`: the pattern its trip
