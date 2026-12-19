@@ -3930,6 +3930,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/busz/rail-network:
+    get:
+      tags:
+        - busz
+      summary: The railway as the trains run it
+      description: |
+        A line between every two stations a train runs between without a
+        stop, along the feed's shape where it has one and straight where it
+        doesn't, joined into the longest lines that meet no other at a
+        station between. A leg another train runs with stations between is
+        left out, as that train's legs draw it. Trains are MOTIS's `RAIL`
+        but the metro. Changes only with an import.
+      operationId: buszRailNetwork
+      responses:
+        '200':
+          description: The lines, at precision 6
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EncodedPolyline'
+
   /api/busz/routes:
     get:
       tags:

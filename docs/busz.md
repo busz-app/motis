@@ -71,6 +71,13 @@ timetable:
   feed names, if any. `modes` (as `/api/v6/map/stops` takes them) keeps
   only the vehicles whose trip, or else route, is of one of them.
   Estimated ones say `estimated`.
+- `GET /api/busz/rail-network` is the railway as the trains run it, built
+  once per timetable: a line between every two stations a train runs
+  between without a stop, along its shape where the feed has one and
+  straight where it doesn't, joined into the longest lines that meet no
+  other at a station between. A leg some other train runs with stations
+  between (an express past a halt) is left out, as that train draws it,
+  unless its way round is over 1.3 times the straight line.
 - `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
   fresh position, and `patternId` and `patternName`: the pattern its trip
   runs, and its name where the route's layout gives one.

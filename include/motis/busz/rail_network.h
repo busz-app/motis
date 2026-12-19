@@ -1,0 +1,32 @@
+#pragma once
+
+#include <vector>
+
+#include "motis-api/motis-api.h"
+#include "motis/fwd.h"
+
+namespace nigiri {
+struct shapes_storage;
+}  // namespace nigiri
+
+namespace motis::busz {
+
+struct patterns;
+
+// The railway as its trains run it: a line between every two stations a
+// train runs between without a stop, drawn by the feed's shape where it has
+// one and straight where it doesn't. A leg some other train runs with
+// stations in between (an express past a halt) is left out, since that
+// train's legs already draw it; drawn straight, it would cut a chord across
+// the map. The legs are joined into the longest lines that meet no other at
+// a station between, so the map gets hundreds of lines rather than
+// thousands. Built once per timetable.
+struct rail_network {
+  rail_network(nigiri::timetable const&,
+               nigiri::shapes_storage const*,
+               patterns const&);
+
+  std::vector<api::EncodedPolyline> lines_;
+};
+
+}  // namespace motis::busz

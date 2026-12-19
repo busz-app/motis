@@ -25,6 +25,7 @@
 #include "motis/endpoints/map/stops.h"
 #include "motis/busz/endpoints/alerts.h"
 #include "motis/busz/endpoints/nearby.h"
+#include "motis/busz/endpoints/rail_network.h"
 #include "motis/busz/endpoints/routes.h"
 #include "motis/busz/endpoints/search.h"
 #include "motis/busz/endpoints/vehicles.h"
@@ -163,6 +164,7 @@ struct motis_instance {
     GET<busz::ep::search>("/api/busz/search", d);
     GET<busz::ep::client>("/api/busz/client", d);
     GET<busz::ep::alerts>("/api/busz/alerts", d);
+    GET<busz::ep::rail_network>("/api/busz/rail-network", d);
 
     if (!c.requires_rt_timetable_updates()) {
       // Elevator updates are not compatible with RT-updates.
