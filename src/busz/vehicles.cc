@@ -323,6 +323,9 @@ void vehicles::add(n::timetable const& tt,
     if (vp.has_current_status() && vp.has_stop_id()) {
       v.current_status_ = static_cast<int>(vp.current_status());
     }
+    if (vp.has_current_stop_sequence()) {
+      v.stop_sequence_ = vp.current_stop_sequence();
+    }
     if (vp.has_occupancy_status()) {
       v.occupancy_ =
           tr::VehiclePosition_OccupancyStatus_Name(vp.occupancy_status());

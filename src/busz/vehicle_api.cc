@@ -1,7 +1,11 @@
 #include "motis/busz/vehicle_api.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "fmt/core.h"
 
+#include "nigiri/loader/gtfs/stop_seq_number_encoding.h"
 #include "nigiri/rt/frun.h"
 #include "nigiri/rt/rt_timetable.h"
 #include "nigiri/timetable.h"
@@ -40,6 +44,81 @@ std::optional<api::BuszAssignmentEnum> to_assignment(std::optional<int> a) {
     case 2: return api::BuszAssignmentEnum::VERIFIED;
     default: return std::nullopt;
   }
+}
+
+n::event_type first_event(n::stop_idx_t const i, n::stop_idx_t const first) {
+  return i == first ? n::event_type::kDep : n::event_type::kArr;
+}
+
+// The stop of its trip the feed says the vehicle is at or on its way to, if
+// what it says holds up: the stop it names has to be one the trip calls at.
+// Its sequence picks between two calls there, else the one nearer in time
+// does. A sequence alone does too, but for 0, which some feeds fill in for
+// not knowing.
+std::optional<n::stop_idx_t> reported_stop(
+    vehicle const& v,
+    n::timetable const& tt,
+    n::rt::frun const& fr,
+    n::interval<n::stop_idx_t> const trip,
+    n::unixtime_t const at) {
+  if (v.estimated_) {
+    return std::nullopt;  // without a fix, the feed can't know
+  }
+
+  auto by_sequence = std::optional<n::stop_idx_t>{};
+  if (v.stop_sequence_.has_value() && fr.is_scheduled()) {
+    auto const numbers = n::loader::gtfs::stop_seq_number_range{
+        {tt.trip_stop_seq_numbers_[fr[trip.from_].get_trip_idx(
+            n::event_type::kDep)]},
+        static_cast<n::stop_idx_t>(trip.size())};
+    auto i = trip.from_;
+    for (auto it = begin(numbers); it != end(numbers) && i != trip.to_;
+         ++it, ++i) {
+      if (*it == *v.stop_sequence_ && !fr[i].is_cancelled()) {
+        by_sequence = i;
+        break;
+      }
+    }
+  }
+  if (v.stop_id_.empty()) {
+    return v.stop_sequence_ == 0U ? std::nullopt : by_sequence;
+  }
+
+  auto const named = tt.find(n::location_id{v.stop_id_, v.src_});
+  if (!named.has_value()) {
+    return std::nullopt;
+  }
+  auto const station = [&](n::location_idx_t const l) {
+    auto const p = tt.locations_.parents_[l];
+    return p == n::location_idx_t::invalid() ? l : p;
+  };
+  auto calls = std::vector<n::stop_idx_t>{};
+  auto const find_calls = [&](auto&& is_there) {
+    for (auto i = trip.from_; i != trip.to_; ++i) {
+      if (!fr[i].is_cancelled() &&
+          (is_there(fr[i].get_location_idx()) ||
+           is_there(fr[i].get_scheduled_location_idx()))) {
+        calls.push_back(i);
+      }
+    }
+  };
+  find_calls([&](n::location_idx_t const l) { return l == *named; });
+  if (calls.empty()) {  // another platform of the station
+    find_calls([&](n::location_idx_t const l) {
+      return station(l) == station(*named);
+    });
+  }
+  if (calls.empty()) {
+    return std::nullopt;
+  }
+  if (by_sequence.has_value() &&
+      std::ranges::find(calls, *by_sequence) != end(calls)) {
+    return by_sequence;
+  }
+  return std::ranges::min(calls, {}, [&](n::stop_idx_t const i) {
+    auto const t = fr[i].time(first_event(i, trip.from_));
+    return t < at ? at - t : t - at;
+  });
 }
 
 }  // namespace
@@ -108,18 +187,32 @@ api::BuszVehicle to_api(vehicle const& v,
     return out;
   }
 
+  // Of a transport running several trips one after the other, its own.
+  auto trip = n::interval{n::stop_idx_t{0U}, fr.size()};
+  if (fr.is_scheduled()) {
+    trip = trip.intersect(v.run_->stop_range_);
+    if (trip.size() == 0U) {
+      return out;
+    }
+  }
+
   // The next stop: the one ahead of it on the shape for a vehicle with its
-  // own progress, else the first whose (predicted) time hasn't passed when
-  // the position was taken, else the last.
+  // own progress, else the one the feed reports, else the first whose
+  // (predicted) time hasn't passed when the position was taken, else the
+  // last. The time alone is wrong for an early bus: it has left stops whose
+  // time is still to come.
   auto const at = std::chrono::time_point_cast<n::unixtime_t::duration>(
       v.timestamp_);
-  auto next = static_cast<n::stop_idx_t>(fr.size() - 1U);
+  auto const last = static_cast<n::stop_idx_t>(trip.to_ - 1U);
+  auto next = last;
   if (v.next_stop_.has_value() && *v.next_stop_ < fr.size()) {
     next = *v.next_stop_;
+  } else if (auto const x = reported_stop(v, tt, fr, trip, at);
+             x.has_value()) {
+    next = *x;
   } else {
-    for (auto i = n::stop_idx_t{0U}; i != fr.size(); ++i) {
-      auto const ev = i == 0U ? n::event_type::kDep : n::event_type::kArr;
-      if (fr[i].time(ev) >= at) {
+    for (auto i = trip.from_; i != trip.to_; ++i) {
+      if (fr[i].time(first_event(i, trip.from_)) >= at) {
         next = i;
         break;
       }
@@ -127,10 +220,15 @@ api::BuszVehicle to_api(vehicle const& v,
   }
 
   auto const s = fr[next];
-  auto const ev = next == fr.size() - 1U ? n::event_type::kArr
-                                         : n::event_type::kDep;
+  // At its trip's end, still on that trip and not on the one it goes on as.
+  auto const event_at = [&](n::stop_idx_t const i) {
+    return i == last || i + 1U == fr.size() ? n::event_type::kArr
+                                            : n::event_type::kDep;
+  };
+  auto const ev = event_at(next);
   auto const& agency = s.get_provider(ev);
-  out.tripId_ = tags.id(tt, s, ev);
+  out.tripId_ = fr.is_scheduled() ? tags.id(tt, s, ev)
+                                  : tags.id(tt, fr[0], n::event_type::kDep);
   out.routeId_ = tags.route_id(s, ev);
   out.mode_ = to_mode(s.get_clasz(ev), kApiVersion);
   out.routeShortName_ = std::string{s.route_short_name(ev, lang)};
@@ -144,10 +242,17 @@ api::BuszVehicle to_api(vehicle const& v,
     out.delay_ = v.delay_.transform(
         [](std::chrono::seconds const d) { return d.count(); });
     out.delayEstimated_ = v.delay_.has_value();
-  } else if (s.has_rt_data(ev)) {
-    out.delay_ = std::chrono::duration_cast<std::chrono::seconds>(
-                     s.time(ev) - s.scheduled_time(ev))
-                     .count();
+  } else {
+    // A stop it has just left may have no realtime any more: the first with
+    // any from there on.
+    for (auto i = next; i <= last; ++i) {
+      if (fr[i].has_rt_data(event_at(i))) {
+        out.delay_ = std::chrono::duration_cast<std::chrono::seconds>(
+                         fr[i].delay(event_at(i)))
+                         .count();
+        break;
+      }
+    }
   }
   if (!out.vehicleType_.has_value()) {
     out.vehicleType_ = s.route_type(ev).and_then([](n::route_type_t const x) {

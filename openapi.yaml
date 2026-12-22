@@ -6104,8 +6104,9 @@ components:
         delay:
           type: integer
           description: |
-            Seconds behind the timetable at the next stop; negative when
-            early. Missing without realtime.
+            Seconds behind the timetable at the next stop, or at the first
+            after it with realtime; negative when early. Missing without
+            realtime.
         delayEstimated:
           type: boolean
           description: |
@@ -6664,7 +6665,9 @@ components:
           description: |
             busz: the vehicle running this leg's trip, while its position is
             fresh: the one the trip's realtime names when several run it.
-            Only on `/api/v6/trip`.
+            Only on `/api/v6/trip`, where each vehicle is on the leg of the
+            trip it is running (the previous one's, say, of an in-seat
+            transfer still to come).
         vehicles:
           type: array
           items:

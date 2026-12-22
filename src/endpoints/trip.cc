@@ -3,6 +3,7 @@
 #include "motis/busz/vehicle_api.h"
 #include "motis/busz/vehicles.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include "net/not_found_exception.h"
@@ -72,18 +73,21 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
       config_.timetable_.value().max_matching_distance_, kMaxMatchingDistance,
       api_version, false, false, query.language_);
 
-  // busz: the vehicles running the trip, while their positions are fresh,
-  // the one standing for it first and as `vehicle`.
+  // busz: the vehicles running the transport, while their positions are
+  // fresh, each on the leg of its own trip (the only one where interlined
+  // legs are joined), the one standing for it first and as `vehicle`.
   if (rt->vehicles_ != nullptr && !itinerary.legs_.empty()) {
-    auto vehicles = std::vector<api::BuszVehicle>{};
-    for (auto const* v : rt->vehicles_->all_for_run(r)) {
-      vehicles.emplace_back(
-          busz::to_api(*v, tt_, rtt, tags_, query.language_));
-    }
-    if (!vehicles.empty()) {
-      auto& leg = itinerary.legs_.front();
-      leg.vehicle_ = vehicles.front();
-      leg.vehicles_ = std::move(vehicles);
+    for (auto const* x : rt->vehicles_->all_for_run(r)) {
+      auto v = busz::to_api(*x, tt_, rtt, tags_, query.language_);
+      auto const own =
+          std::ranges::find(itinerary.legs_, v.tripId_, &api::Leg::tripId_);
+      auto& leg =
+          own == end(itinerary.legs_) ? itinerary.legs_.front() : *own;
+      if (!leg.vehicle_.has_value()) {
+        leg.vehicle_ = v;
+        leg.vehicles_.emplace();
+      }
+      leg.vehicles_->emplace_back(std::move(v));
     }
   }
   // busz: each leg's headsign is its trip's, not only what it shows at its

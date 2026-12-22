@@ -41,6 +41,7 @@ struct vehicle {
 
   std::optional<int> current_status_{};  // VehicleStopStatus
   std::string stop_id_{};  // the feed's own, without the tag
+  std::optional<std::uint32_t> stop_sequence_{};  // of the same stop
   std::optional<std::string> occupancy_{};
 
   std::string label_{}, license_plate_{};

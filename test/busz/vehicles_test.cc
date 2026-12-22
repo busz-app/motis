@@ -461,3 +461,128 @@ TEST(busz, vehicles) {
     }
   }
 }
+
+namespace {
+
+// Round past Uránváros and through it again, each stop showing what it is:
+// its stop_sequences are no indices.
+constexpr auto const kLoop = R"(
+# agency.txt
+agency_id,agency_name,agency_url,agency_timezone
+TUKE,Tüke Busz,https://tukebusz.hu,Europe/Budapest
+
+# stops.txt
+stop_id,stop_name,stop_lat,stop_lon
+A,Uránváros,46.0658,18.1881
+B,Mecsek Áruház,46.0652,18.1985
+C,Főpályaudvar,46.0661,18.2245
+D,Árkád,46.0700,18.2300
+
+# routes.txt
+route_id,agency_id,route_short_name,route_long_name,route_type
+R2,TUKE,2,,3
+
+# trips.txt
+route_id,service_id,trip_id,trip_headsign
+R2,S,L,Főpályaudvar
+
+# stop_times.txt
+trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign
+L,10:00:00,10:00:00,A,10,first
+L,10:05:00,10:05:00,B,20,second
+L,10:10:00,10:10:00,A,35,third
+L,10:20:00,10:20:00,C,40,
+
+# calendar_dates.txt
+service_id,date,exception_type
+S,20261217,1
+)";
+
+}  // namespace
+
+TEST(busz, vehicle_next_stop) {
+  auto ec = std::error_code{};
+  std::filesystem::remove_all("test/data_busz_next_stop", ec);
+
+  auto const c = config{
+      .timetable_ = config::timetable{.first_day_ = "2026-12-16",
+                                      .num_days_ = 3,
+                                      .datasets_ = {{"tuke", {.path_ = kLoop}}}},
+      .street_routing_ = false};
+  import(c, "test/data_busz_next_stop");
+  auto d = data{"test/data_busz_next_stop", c};
+  d.init_rtt(date::sys_days{2026_y / December / 17});
+
+  // Two minutes early from its second call at Uránváros on; nothing on the
+  // stops before.
+  auto tu = message(at(10, 3));
+  {
+    auto& e = *tu.add_entity();
+    e.set_id("tu");
+    auto& u = *e.mutable_trip_update();
+    u.mutable_trip()->set_trip_id("L");
+    u.mutable_trip()->set_start_date("20261217");
+    auto& s = *u.add_stop_time_update();
+    s.set_stop_sequence(35);
+    s.mutable_arrival()->set_delay(-120);
+    s.mutable_departure()->set_delay(-120);
+  }
+  ASSERT_EQ(1U, n::rt::gtfsrt_update_msg(*d.tt_, *d.rt_->rtt_,
+                                         n::source_idx_t{0}, "tuke", tu)
+                    .total_entities_success_);
+
+  struct report {
+    std::optional<unsigned> sequence_;
+    std::string stop_;
+    date::sys_seconds at_;
+    bool fix_{true};
+  };
+  auto const vehicles_ep = utl::init_from<motis::busz::ep::vehicles>(d).value();
+  auto const get = [&](report const& r) {
+    auto msg = message(r.at_);
+    auto& v = add_vehicle(msg, "183", 46.0655, 18.1930, r.at_);
+    v.mutable_trip()->set_trip_id("L");
+    v.mutable_trip()->set_start_date("20261217");
+    if (!r.fix_) {
+      v.clear_position();
+    }
+    if (r.sequence_.has_value()) {
+      v.set_current_stop_sequence(*r.sequence_);
+    }
+    if (!r.stop_.empty()) {
+      v.set_stop_id(r.stop_);
+      v.set_current_status(
+          tr::VehiclePosition_VehicleStopStatus_IN_TRANSIT_TO);
+    }
+    auto vs = std::make_unique<motis::busz::vehicles>();
+    vs->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", msg,
+            r.at_, 120s);
+    vs->finish(*d.tt_, *d.rt_->rtt_, nullptr);
+    d.rt_->vehicles_ = std::move(vs);
+    auto const res = vehicles_ep("?min=46.0,18.1&max=46.1,18.3");
+    EXPECT_EQ(1U, res.size());
+    return std::pair{res.at(0).headsign_.value_or(""), res.at(0).delay_};
+  };
+  using result = std::pair<std::string, std::optional<std::int64_t>>;
+
+  // Past Mecsek Áruház two minutes before its time there: the feed knows.
+  EXPECT_EQ((result{"third", -120}), get({35, "A", at(10, 3)}));
+  EXPECT_EQ((result{"third", -120}), get({35, "", at(10, 3)}));
+  // By the stop alone, the call there nearer in time.
+  EXPECT_EQ((result{"third", -120}), get({{}, "A", at(10, 6)}));
+  EXPECT_EQ("first", get({{}, "A", at(10, 1)}).first);
+  // A sequence that is none of the trip's, or another stop's, gives way to
+  // the stop.
+  EXPECT_EQ("second", get({0, "B", at(10, 12)}).first);
+  EXPECT_EQ("second", get({99, "B", at(10, 12)}).first);
+  EXPECT_EQ("second", get({35, "B", at(10, 12)}).first);
+
+  // Nothing to go by but the time, which has it short of Mecsek Áruház: a
+  // stop the trip doesn't call at or the timetable lacks, a 0, nothing, or
+  // no fix. The delay is the first there is from there on.
+  EXPECT_EQ((result{"second", -120}), get({35, "D", at(10, 3)}));
+  EXPECT_EQ((result{"second", -120}), get({35, "Z", at(10, 3)}));
+  EXPECT_EQ((result{"second", -120}), get({0, "", at(10, 3)}));
+  EXPECT_EQ((result{"second", -120}), get({{}, "", at(10, 3)}));
+  EXPECT_EQ((result{"second", -120}), get({10, "A", at(10, 3), false}));
+}

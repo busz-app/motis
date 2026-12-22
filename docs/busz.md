@@ -64,6 +64,15 @@ timetable:
   A trip update naming none of them leaves all of them estimated, and a
   fix off the shape (150 m) leaves a vehicle without a delay rather than
   with another's.
+- **Next stop.** A vehicle's next stop, whose headsign and delay
+  `/api/busz/vehicles` gives, is the one its feed reports
+  (`stop_id`, `current_stop_sequence`), as long as its trip calls there: by
+  the times alone, an early bus is still short of stops it has left. A
+  `stop_id` counts for more than a sequence that disagrees, a sequence of 0
+  on its own for nothing, and where a trip calls at a stop twice, the
+  sequence or else the time decides. Otherwise it is the first stop whose
+  predicted time is still to come, and always one of the trip the feed has
+  the vehicle on.
 - **Trip headsigns.** Nigiri keeps what a trip shows between its stops
   (`stop_headsign`) and drops its `trip_headsign` if it shows anything else
   on the way. `/api/v6/trip` and the patterns of `/api/busz/route` give the
@@ -84,8 +93,8 @@ timetable:
 
 - `GET /api/busz/vehicles?min=&max=[&zoom=&outOfServiceZoom=]` lists the
   vehicles in a box, each with its trip's id, route, colours, mode, agency,
-  headsign at its next stop and delay (`delayEstimated` when it came from
-  the vehicle's position, above). Vehicles out of service come back
+  headsign at its next stop and delay there (`delayEstimated` when it came
+  from the vehicle's position, above). Vehicles out of service come back
   only when `zoom` is at least `outOfServiceZoom`; they keep the route their
   feed names, if any. `modes` (as `/api/v6/map/stops` takes them) keeps
   only the vehicles whose trip, or else route, is of one of them.
@@ -98,8 +107,9 @@ timetable:
   between (an express past a halt) is left out, as that train draws it,
   unless its way round is over 1.3 times the straight line.
 - `/api/v6/trip`'s leg carries `vehicles`, every vehicle on the trip with
-  a fresh position, the one standing for it first and also as `vehicle`,
-  its trip's `trip_headsign` as `headsign`, and `patternId` and `patternName`: the pattern its trip
+  a fresh position, the one standing for it first and also as `vehicle`
+  (of an in-seat pair's legs, each vehicle is on the leg of the trip it
+  runs), its trip's `trip_headsign` as `headsign`, and `patternId` and `patternName`: the pattern its trip
   runs, and its name where the route's layout gives one.
 - `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
   there (`routes`: short name, colour and text colour), numbers first in
