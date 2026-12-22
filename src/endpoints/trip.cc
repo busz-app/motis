@@ -86,15 +86,20 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
       leg.vehicles_ = std::move(vehicles);
     }
   }
-  // busz: the pattern each leg's trip runs, and its name.
+  // busz: each leg's headsign is its trip's, not only what it shows at its
+  // first stop; the pattern the trip runs, and its name.
   if (busz_patterns_ != nullptr && busz_layouts_ != nullptr) {
     for (auto& leg : itinerary.legs_) {
       if (!leg.tripId_.has_value()) {
         continue;
       }
       auto const [leg_run, t] = tags_.get_trip(tt_, rtt, *leg.tripId_);
-      if (!leg_run.valid()) {
+      if (!leg_run.valid() || t == n::trip_idx_t::invalid()) {
         continue;
+      }
+      if (auto x = busz_patterns_->headsigns_.get(tt_, t, query.language_);
+          !x.empty()) {
+        leg.headsign_ = std::move(x);
       }
       if (auto const p = busz_patterns_->of_trip(t); p.has_value()) {
         leg.patternId_ = busz_patterns_->patterns_[*p].id_;

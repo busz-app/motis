@@ -5274,6 +5274,9 @@ components:
           description: |
             The headsign of the bus or train being used.
             For non-transit legs, null
+
+            busz: on `/api/v6/trip`, the trip's own headsign
+            (`trip_headsign`), whatever is displayed at the first stop.
           type: string
         tripFrom:
           description: first stop of this trip
@@ -6159,7 +6162,7 @@ components:
           description: The pattern's name, where the layout file gives one.
         headsign:
           type: string
-          description: What most of its trips show at the first stop.
+          description: The headsign most of its trips have.
         tripCount:
           type: integer
         stops:

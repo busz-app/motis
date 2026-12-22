@@ -385,8 +385,8 @@ void data::load_shapes() {
 
 void data::load_busz_patterns() {
   auto const start = std::chrono::steady_clock::now();
-  busz_patterns_ =
-      std::make_unique<busz::patterns>(*tt_, *tags_, shapes_.get());
+  busz_patterns_ = std::make_unique<busz::patterns>(*tt_, *tags_, shapes_.get(),
+                                                    config_);
   busz_layouts_ = std::make_unique<busz::layouts>(
       *tt_, *tags_, shapes_.get(), *busz_patterns_, config_);
   busz_bearings_ = std::make_unique<busz::bearings>(*tt_, *tags_, config_);

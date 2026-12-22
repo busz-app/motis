@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <map>
 #include <tuple>
+#include <utility>
 
 #include "fmt/format.h"
 
 #include "nigiri/shapes_storage.h"
 #include "nigiri/timetable.h"
 
+#include "motis/config.h"
 #include "motis/tag_lookup.h"
 
 namespace n = nigiri;
@@ -59,7 +61,7 @@ struct trip_info {
   n::trip_idx_t trip_;
   n::duration_t first_dep_;  // in the feed's own times
   std::string_view id_;
-  n::translation_idx_t headsign_;
+  std::string headsign_;
   n::scoped_shape_idx_t shape_;
   bool direction_;
 };
@@ -68,7 +70,9 @@ struct trip_info {
 
 patterns::patterns(n::timetable const& tt,
                    tag_lookup const& tags,
-                   n::shapes_storage const* shapes) {
+                   n::shapes_storage const* shapes,
+                   config const& c)
+    : headsigns_{tt, tags, c} {
   auto const has_direction = [&](n::trip_idx_t const t) {
     return to_idx(t) < tt.trip_direction_id_.size() &&
            tt.trip_direction_id_.test(t);
@@ -101,21 +105,11 @@ patterns::patterns(n::timetable const& tt,
             std::chrono::duration_cast<n::duration_t>(first_dep_offset) +
             tz_offset;
 
-        auto headsign = n::translation_idx_t::invalid();
-        auto const sections = tt.transport_section_directions_[t];
-        if (!sections.empty()) {
-          auto const h = sections.size() == 1U ? sections[0]
-                                               : sections[stop_range.from_];
-          if (h != n::kEmptyTranslation) {
-            headsign = h;
-          }
-        }
-
         by_stops[std::move(stops)].push_back(trip_info{
             .trip_ = trip,
             .first_dep_ = first_dep,
             .id_ = tt.trip_id_strings_[tt.trip_ids_[trip].front()].view(),
-            .headsign_ = headsign,
+            .headsign_ = headsigns_.get(tt, trip, {}),
             .shape_ = shapes == nullptr ? n::scoped_shape_idx_t::invalid()
                                         : shapes->get_shape_idx(trip),
             .direction_ = has_direction(trip)});
@@ -133,23 +127,26 @@ patterns::patterns(n::timetable const& tt,
                          .route_ = r,
                          .stops_ = stops,
                          .first_dep_ = trips.front().first_dep_};
-        auto headsigns = std::vector<n::translation_idx_t>{};
+        // None last, so that on a tie one that has a headsign wins.
+        auto headsigns = std::vector<std::pair<bool, std::string_view>>{};
         auto shaped = std::vector<n::scoped_shape_idx_t>{};
         auto directions = std::vector<bool>{};
         for (auto const& x : trips) {
           p.trips_.push_back(x.trip_);
-          headsigns.push_back(x.headsign_);
+          headsigns.emplace_back(x.headsign_.empty(), x.headsign_);
           directions.push_back(x.direction_);
           if (x.shape_ != n::scoped_shape_idx_t::invalid()) {
             shaped.push_back(x.shape_);
           }
         }
-        p.headsign_ = dominant(headsigns);
+        p.headsign_trip_ = std::ranges::find(trips, dominant(headsigns).second,
+                                             &trip_info::headsign_)
+                               ->trip_;
         p.direction_ = dominant(directions);
         if (!shaped.empty()) {
           auto const shape = dominant(shaped);
-          p.shape_trip_ = std::ranges::find(trips, shape, &trip_info::shape_)
-                              ->trip_;
+          p.shape_trip_ =
+              std::ranges::find(trips, shape, &trip_info::shape_)->trip_;
         }
 
         auto id = fmt::format("{}-{:x}", route_id, stops_hash(tt, stops));

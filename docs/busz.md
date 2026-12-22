@@ -64,6 +64,14 @@ timetable:
   A trip update naming none of them leaves all of them estimated, and a
   fix off the shape (150 m) leaves a vehicle without a delay rather than
   with another's.
+- **Trip headsigns.** Nigiri keeps what a trip shows between its stops
+  (`stop_headsign`) and drops its `trip_headsign` if it shows anything else
+  on the way. `/api/v6/trip` and the patterns of `/api/busz/route` give the
+  `trip_headsign`, read back at the start from the `trips.txt` of the
+  datasets with trips whose display changes (Tüke's and BKK's). A trip
+  without one is called by the places it shows, each once, joined with
+  ` ▶︎ `. Stop times, the lines nearby, vehicles and journeys still say what
+  the vehicle shows at the stop.
 - **Stop bearings.** A dataset's `stop_bearings.txt` (`stop_id,bearing`,
   written by busz.app's feedprep) gives each stop the direction of travel
   of the road it serves, in degrees clockwise from north. Every `Place` of
@@ -91,7 +99,7 @@ timetable:
   unless its way round is over 1.3 times the straight line.
 - `/api/v6/trip`'s leg carries `vehicles`, every vehicle on the trip with
   a fresh position, the one standing for it first and also as `vehicle`,
-  and `patternId` and `patternName`: the pattern its trip
+  its trip's `trip_headsign` as `headsign`, and `patternId` and `patternName`: the pattern its trip
   runs, and its name where the route's layout gives one.
 - `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
   there (`routes`: short name, colour and text colour), numbers first in

@@ -233,10 +233,11 @@ api::BuszRouteDetails route::operator()(
       out.name_ = *name;
     }
     out.directionId_ = p.direction_ ? 1 : 0;
-    out.headsign_ = std::string{
-        p.headsign_ == n::translation_idx_t::invalid()
-            ? tt_.translate(lang, tt_.locations_.names_[p.stops_.back()])
-            : tt_.translate(lang, p.headsign_)};
+    out.headsign_ = patterns_.headsigns_.get(tt_, p.headsign_trip_, lang);
+    if (out.headsign_.empty()) {
+      out.headsign_ =
+          tt_.translate(lang, tt_.locations_.names_[p.stops_.back()]);
+    }
     out.tripCount_ = static_cast<std::int64_t>(p.trips_.size());
     for (auto const l : p.stops_) {
       out.stops_.emplace_back(place(l));

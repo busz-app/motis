@@ -8,6 +8,7 @@
 
 #include "nigiri/types.h"
 
+#include "motis/busz/headsigns.h"
 #include "motis/fwd.h"
 #include "motis/types.h"
 
@@ -34,7 +35,7 @@ struct pattern {
 
   // What most trips say.
   bool direction_{false};
-  nigiri::translation_idx_t headsign_{nigiri::translation_idx_t::invalid()};
+  nigiri::trip_idx_t headsign_trip_{};  // one with the headsign most have
 
   // A trip drawn by the shape most trips have, if any has one.
   std::optional<nigiri::trip_idx_t> shape_trip_{};
@@ -43,7 +44,8 @@ struct pattern {
 struct patterns {
   patterns(nigiri::timetable const&,
            tag_lookup const&,
-           nigiri::shapes_storage const*);
+           nigiri::shapes_storage const*,
+           config const&);
 
   pattern const* find(std::string_view id) const;
 
@@ -54,6 +56,7 @@ struct patterns {
   // The pattern a trip runs, if it runs one.
   std::optional<std::uint32_t> of_trip(nigiri::trip_idx_t) const;
 
+  headsigns headsigns_;
   std::vector<pattern> patterns_;
   hash_map<std::string, std::uint32_t> by_id_;
   hash_map<std::uint64_t, std::vector<std::uint32_t>> by_route_;
