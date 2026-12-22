@@ -6103,6 +6103,12 @@ components:
           description: |
             Seconds behind the timetable at the next stop; negative when
             early. Missing without realtime.
+        delayEstimated:
+          type: boolean
+          description: |
+            Whether `delay` was estimated from the vehicle's position: for a
+            vehicle sharing its trip with another that the trip's realtime
+            belongs to (an extra coach). Missing otherwise.
 
     BuszRoute:
       type: object
@@ -6654,7 +6660,17 @@ components:
           $ref: '#/components/schemas/BuszVehicle'
           description: |
             busz: the vehicle running this leg's trip, while its position is
-            fresh. Only on `/api/v6/trip`.
+            fresh: the one the trip's realtime names when several run it.
+            Only on `/api/v6/trip`.
+        vehicles:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuszVehicle'
+          description: |
+            busz: every vehicle running this leg's trip while its position is
+            fresh, `vehicle` first. More than one when extra vehicles run
+            the same trip; each of those has its own delay, estimated from
+            its position. Only on `/api/v6/trip`.
         patternId:
           type: string
           description: |

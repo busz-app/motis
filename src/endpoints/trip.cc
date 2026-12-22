@@ -72,11 +72,18 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
       config_.timetable_.value().max_matching_distance_, kMaxMatchingDistance,
       api_version, false, false, query.language_);
 
-  // busz: the vehicle running the trip, while its position is fresh.
+  // busz: the vehicles running the trip, while their positions are fresh,
+  // the one standing for it first and as `vehicle`.
   if (rt->vehicles_ != nullptr && !itinerary.legs_.empty()) {
-    if (auto const* v = rt->vehicles_->for_run(r); v != nullptr) {
-      itinerary.legs_.front().vehicle_ =
-          busz::to_api(*v, tt_, rtt, tags_, query.language_);
+    auto vehicles = std::vector<api::BuszVehicle>{};
+    for (auto const* v : rt->vehicles_->all_for_run(r)) {
+      vehicles.emplace_back(
+          busz::to_api(*v, tt_, rtt, tags_, query.language_));
+    }
+    if (!vehicles.empty()) {
+      auto& leg = itinerary.legs_.front();
+      leg.vehicle_ = vehicles.front();
+      leg.vehicles_ = std::move(vehicles);
     }
   }
   // busz: the pattern each leg's trip runs, and its name.

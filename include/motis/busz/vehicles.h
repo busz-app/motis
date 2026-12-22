@@ -54,12 +54,26 @@ struct vehicle {
   std::optional<int> assignment_{};  // busz::VehicleDescriptor::Assignment
 
   bool estimated_{false};
+
+  // Its trip descriptor's dataset, trip id and start date, which a trip
+  // update naming this vehicle shares; empty without a trip id.
+  std::string trip_key_{};
+
+  // On a run it shares with another vehicle, for one the run's trip update
+  // doesn't name: the run's realtime is the other vehicle's, so its delay
+  // is estimated from where it is on the shape against the timetable, and
+  // its next stop is the one ahead of it there. Both stay unset when it is
+  // off the shape.
+  bool own_progress_{false};
+  std::optional<std::chrono::seconds> delay_{};
+  std::optional<nigiri::stop_idx_t> next_stop_{};
 };
 
 // The vehicles of every dataset, rebuilt with the realtime timetable each
 // round: a run's index into it is only valid against that timetable.
 struct vehicles {
-  // Reads the vehicle entities of one feed's message. Runs resolve against
+  // Reads the vehicle entities of one feed's message, and the vehicle each
+  // of its trip updates names. Runs resolve against
   // `rtt`, so call it once every TripUpdate of the round is applied, for
   // ADDED trips to be known. Positions older than `max_age` are skipped.
   // A vehicle sent without a position, on a run with realtime data, is
@@ -74,10 +88,19 @@ struct vehicles {
            std::chrono::sys_seconds now,
            std::chrono::seconds max_age);
 
-  // Indexes what was added. Call once, after the last add().
-  void finish();
+  // Indexes what was added, and gives every vehicle on a run with several
+  // fixes but the one its trip update names its own progress. Call once,
+  // after the last add().
+  void finish(nigiri::timetable const&,
+              nigiri::rt_timetable const&,
+              nigiri::shapes_storage const*);
 
+  // The vehicle standing for a run: the one its trip update names, else
+  // the newest fix, else the newest estimate.
   vehicle const* for_run(nigiri::rt::run const&) const;
+
+  // Every vehicle on a run, the one standing for it first.
+  std::vector<vehicle const*> all_for_run(nigiri::rt::run const&) const;
 
   template <typename Fn>
   void find(geo::box const& b, Fn&& fn) const {
@@ -88,9 +111,14 @@ struct vehicles {
 
   std::size_t size() const { return vehicles_.size(); }
 
+  // The vehicle a trip update names, by vehicle::trip_key_.
+  struct named {
+    std::string id_{}, license_plate_{};
+  };
+
   std::vector<vehicle> vehicles_;
-  std::unordered_map<std::uint64_t, std::size_t> by_transport_;
-  std::unordered_map<std::uint32_t, std::size_t> by_rt_transport_;
+  std::unordered_map<std::string, named> named_;
+  std::unordered_map<std::uint64_t, std::vector<std::size_t>> by_run_;
   point_rtree<std::size_t> rtree_;
 };
 

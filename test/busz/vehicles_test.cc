@@ -182,7 +182,7 @@ TEST(busz, vehicles) {
   auto vehicles = std::make_unique<motis::busz::vehicles>();
   vehicles->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", vp,
                 at(10, 4, 30), 120s);
-  vehicles->finish();
+  vehicles->finish(*d.tt_, *d.rt_->rtt_, nullptr);
   ASSERT_EQ(3U, vehicles->size());
   d.rt_->vehicles_ = std::move(vehicles);
 
@@ -317,7 +317,7 @@ TEST(busz, vehicles) {
     auto late_vehicles = std::make_unique<motis::busz::vehicles>();
     late_vehicles->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", late,
                        at(10, 8, 40), 120s);
-    late_vehicles->finish();
+    late_vehicles->finish(*d.tt_, *d.rt_->rtt_, nullptr);
     d.rt_->vehicles_ = std::move(late_vehicles);
 
     auto const later = trips_ep(
@@ -353,7 +353,7 @@ TEST(busz, vehicles) {
     auto estimated = std::make_unique<motis::busz::vehicles>();
     estimated->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke",
                    trains, at(11, 5, 30), 120s);
-    estimated->finish();
+    estimated->finish(*d.tt_, *d.rt_->rtt_, nullptr);
     d.rt_->vehicles_ = std::move(estimated);
 
     auto const res = vehicles_ep("?min=46.0,18.1&max=46.1,18.3");
@@ -367,5 +367,97 @@ TEST(busz, vehicles) {
     EXPECT_NEAR(18.1881 + (18.1985 - 18.1881) * 0.8, v.lon_, 1e-4);
     ASSERT_TRUE(v.bearing_.has_value());
     EXPECT_NEAR(95.0, *v.bearing_, 5.0);  // a little south of east
+  }
+
+  {
+    // Three coaches on T2 at 11:03, which its trip update has a minute
+    // late and names V7 for. V8 is a fifth of the way from Uránváros to
+    // Mecsek Áruház, which the timetable has it pass at 11:01: two minutes
+    // late. V9 waits at Mecsek Áruház, due to leave at 11:05: on time.
+    auto const along = [](double const f) {
+      return std::pair{46.0658 + (46.0652 - 46.0658) * f,
+                       18.1881 + (18.1985 - 18.1881) * f};
+    };
+    auto coaches = message(at(11, 3));
+    for (auto const& [id, f] : {std::pair{"V7", 0.4}, std::pair{"V8", 0.2},
+                                std::pair{"V9", 1.0}}) {
+      auto const [lat, lon] = along(f);
+      auto& v = add_vehicle(coaches, id, lat, lon, at(11, 3));
+      v.mutable_trip()->set_trip_id("T2");
+      v.mutable_trip()->set_start_date("20261217");
+    }
+    auto named = message(at(11, 3));
+    {
+      auto& e = *named.add_entity();
+      e.set_id("tu2");
+      auto& u = *e.mutable_trip_update();
+      u.mutable_trip()->set_trip_id("T2");
+      u.mutable_trip()->set_start_date("20261217");
+      u.mutable_vehicle()->set_id("V7");
+      u.add_stop_time_update()->set_stop_sequence(1);
+    }
+
+    // The vehicles' feed comes before the trip updates' here.
+    auto vs = std::make_unique<motis::busz::vehicles>();
+    vs->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke",
+            coaches, at(11, 3, 10), 120s);
+    vs->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke", named,
+            at(11, 3, 10), 120s);
+    vs->finish(*d.tt_, *d.rt_->rtt_, nullptr);
+    d.rt_->vehicles_ = std::move(vs);
+
+    auto const res = vehicles_ep("?min=46.0,18.1&max=46.1,18.3");
+    ASSERT_EQ(3U, res.size());
+    auto const get = [&](std::string const& id) {
+      auto const it = std::ranges::find(res, id, &api::BuszVehicle::id_);
+      EXPECT_NE(end(res), it);
+      return *it;
+    };
+    auto const v7 = get("tuke_V7");
+    EXPECT_EQ(60, v7.delay_);  // the trip update's
+    EXPECT_FALSE(v7.delayEstimated_.has_value());
+
+    auto const v8 = get("tuke_V8");
+    ASSERT_TRUE(v8.delay_.has_value());
+    EXPECT_NEAR(120, *v8.delay_, 3);
+    EXPECT_EQ(true, v8.delayEstimated_);
+    EXPECT_EQ("20261217_11:00_tuke_T2", v8.tripId_);
+
+    auto const v9 = get("tuke_V9");
+    EXPECT_EQ(0, v9.delay_);
+    EXPECT_EQ(true, v9.delayEstimated_);
+
+    // The trip carries all three, the one its trip update names first.
+    auto const trip_ep = utl::init_from<ep::trip>(d).value();
+    auto const trip = trip_ep("?tripId=20261217_11%3A00_tuke_T2");
+    ASSERT_EQ(1U, trip.legs_.size());
+    auto const& leg = trip.legs_[0];
+    ASSERT_TRUE(leg.vehicle_.has_value());
+    EXPECT_EQ("tuke_V7", leg.vehicle_->id_);
+    ASSERT_TRUE(leg.vehicles_.has_value());
+    ASSERT_EQ(3U, leg.vehicles_->size());
+    EXPECT_EQ("tuke_V7", leg.vehicles_->front().id_);
+  }
+
+  {
+    // Two coaches on T2 whose trip update names neither: the realtime is
+    // neither's for sure, so both are estimated.
+    auto coaches = message(at(11, 3));
+    for (auto const& id : {"V7", "V8"}) {
+      auto& v = add_vehicle(coaches, id, 46.0656, 18.1916, at(11, 3));
+      v.mutable_trip()->set_trip_id("T2");
+      v.mutable_trip()->set_start_date("20261217");
+    }
+    auto vs = std::make_unique<motis::busz::vehicles>();
+    vs->add(*d.tt_, *d.rt_->rtt_, nullptr, n::source_idx_t{0}, "tuke",
+            coaches, at(11, 3, 10), 120s);
+    vs->finish(*d.tt_, *d.rt_->rtt_, nullptr);
+    d.rt_->vehicles_ = std::move(vs);
+
+    auto const res = vehicles_ep("?min=46.0,18.1&max=46.1,18.3");
+    ASSERT_EQ(2U, res.size());
+    for (auto const& v : res) {
+      EXPECT_EQ(true, v.delayEstimated_);
+    }
   }
 }

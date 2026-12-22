@@ -381,7 +381,7 @@ awaitable<void> update_rt(config const& c,
                       *msg, now, max_age);
       }
     }
-    vehicles->finish();
+    vehicles->finish(*d.tt_, *rtt, d.shapes_.get());
   }
 
   // Update lbs.

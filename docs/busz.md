@@ -54,6 +54,16 @@ timetable:
   time: at a stop while it waits there, else along the shape by the share
   of the time between two stops that has passed. Only runs with realtime
   data are placed, and a run with a real fix is never also estimated.
+- **Several vehicles on one trip.** An extra coach can run the same trip
+  as the timetabled one (Volán's, both with the trip's id), but the trip's
+  realtime is one vehicle's: the one its trip update names, which stands
+  for the trip. Every other vehicle with a fix on it gets its own delay
+  and next stop from where it is on the shape: at a stop, how long after
+  the scheduled departure it is still there; between two, how far through
+  the scheduled time between them it is against how far along the shape.
+  A trip update naming none of them leaves all of them estimated, and a
+  fix off the shape (150 m) leaves a vehicle without a delay rather than
+  with another's.
 - **Stop bearings.** A dataset's `stop_bearings.txt` (`stop_id,bearing`,
   written by busz.app's feedprep) gives each stop the direction of travel
   of the road it serves, in degrees clockwise from north. Every `Place` of
@@ -66,7 +76,8 @@ timetable:
 
 - `GET /api/busz/vehicles?min=&max=[&zoom=&outOfServiceZoom=]` lists the
   vehicles in a box, each with its trip's id, route, colours, mode, agency,
-  headsign at its next stop and delay. Vehicles out of service come back
+  headsign at its next stop and delay (`delayEstimated` when it came from
+  the vehicle's position, above). Vehicles out of service come back
   only when `zoom` is at least `outOfServiceZoom`; they keep the route their
   feed names, if any. `modes` (as `/api/v6/map/stops` takes them) keeps
   only the vehicles whose trip, or else route, is of one of them.
@@ -78,8 +89,9 @@ timetable:
   other at a station between. A leg some other train runs with stations
   between (an express past a halt) is left out, as that train draws it,
   unless its way round is over 1.3 times the straight line.
-- `/api/v6/trip`'s leg carries `vehicle` while the trip's vehicle has a
-  fresh position, and `patternId` and `patternName`: the pattern its trip
+- `/api/v6/trip`'s leg carries `vehicles`, every vehicle on the trip with
+  a fresh position, the one standing for it first and also as `vehicle`,
+  and `patternId` and `patternName`: the pattern its trip
   runs, and its name where the route's layout gives one.
 - `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
   there (`routes`: short name, colour and text colour), numbers first in
@@ -88,7 +100,8 @@ timetable:
   vehicle is on starts at the fix, at the fix's time to the second, and
   arrives at the next stop no sooner than the rest of the way allows. The
   stretches it has passed are left out, and later ones start no sooner than
-  the one before them ends, so a vehicle is never drawn twice. The stretch
+  the one before them ends, so a vehicle is never drawn twice. A run with
+  several vehicles is drawn from the one standing for it. The stretch
   is the one whose shape passes nearest the fix (within 30 m of nearest),
   of those the closest in time; by time alone off the shape (150 m).
 - `GET /api/busz/routes[?agency=]` lists every route that runs a trip,

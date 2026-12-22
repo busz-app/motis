@@ -108,16 +108,21 @@ api::BuszVehicle to_api(vehicle const& v,
     return out;
   }
 
-  // The next stop: the first whose (predicted) time hasn't passed when the
-  // position was taken, else the last.
+  // The next stop: the one ahead of it on the shape for a vehicle with its
+  // own progress, else the first whose (predicted) time hasn't passed when
+  // the position was taken, else the last.
   auto const at = std::chrono::time_point_cast<n::unixtime_t::duration>(
       v.timestamp_);
   auto next = static_cast<n::stop_idx_t>(fr.size() - 1U);
-  for (auto i = n::stop_idx_t{0U}; i != fr.size(); ++i) {
-    auto const ev = i == 0U ? n::event_type::kDep : n::event_type::kArr;
-    if (fr[i].time(ev) >= at) {
-      next = i;
-      break;
+  if (v.next_stop_.has_value() && *v.next_stop_ < fr.size()) {
+    next = *v.next_stop_;
+  } else {
+    for (auto i = n::stop_idx_t{0U}; i != fr.size(); ++i) {
+      auto const ev = i == 0U ? n::event_type::kDep : n::event_type::kArr;
+      if (fr[i].time(ev) >= at) {
+        next = i;
+        break;
+      }
     }
   }
 
@@ -134,7 +139,12 @@ api::BuszVehicle to_api(vehicle const& v,
   out.agencyId_ = std::string{tt.strings_.try_get(agency.id_).value_or("?")};
   out.agencyName_ = std::string{tt.translate(lang, agency.name_)};
   out.headsign_ = std::string{s.direction(lang, ev)};
-  if (s.has_rt_data(ev)) {
+  if (v.own_progress_) {
+    // The run's realtime is another vehicle's.
+    out.delay_ = v.delay_.transform(
+        [](std::chrono::seconds const d) { return d.count(); });
+    out.delayEstimated_ = v.delay_.has_value();
+  } else if (s.has_rt_data(ev)) {
     out.delay_ = std::chrono::duration_cast<std::chrono::seconds>(
                      s.time(ev) - s.scheduled_time(ev))
                      .count();

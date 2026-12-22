@@ -1,12 +1,18 @@
 #include "motis/busz/vehicles.h"
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "fmt/core.h"
 
 #include "geo/latlng.h"
+#include "geo/polyline.h"
+
+#include "utl/enumerate.h"
 
 #include "nigiri/logging.h"
 #include "nigiri/rt/frun.h"
@@ -119,6 +125,141 @@ std::optional<estimate> place(n::timetable const& tt,
   return std::nullopt;
 }
 
+// A run's key in vehicles::by_run_: its scheduled transport's, else its
+// realtime transport's, apart.
+std::uint64_t run_key(n::rt::run const& r) {
+  return r.is_scheduled()
+             ? transport_key(r.t_)
+             : (std::uint64_t{1U} << 63U) | std::uint64_t{to_idx(r.rt_)};
+}
+
+std::string trip_key(n::source_idx_t const src,
+                     tr::TripDescriptor const& td) {
+  return td.has_trip_id()
+             ? fmt::format("{}\x1f{}\x1f{}", to_idx(src), td.trip_id(),
+                           td.start_date())
+             : std::string{};
+}
+
+// A fix further than this from the run's shape is taken to be off it.
+constexpr auto const kMaxOffShape = 150.0;  // metres
+
+// Stretches whose shapes pass within this of each other's distance from the
+// fix are told apart by time: a road served both ways, or a loop.
+constexpr auto const kSameDistance = 30.0;  // metres
+
+// A fix this near a stop along the shape is taken to be at it.
+constexpr auto const kAtStop = 30.0;  // metres
+
+// How far a vehicle is along its run by its fix, against the timetable:
+// the stretch between two stops whose shape passes nearest the fix (of
+// those about as near, the one whose scheduled times are nearest the
+// fix's), and how far along it. At a stop, it is late by however long
+// after the scheduled departure it is still there, and never early: it
+// waits for its time. Between two, by when the timetable has it pass the
+// point: as far through the scheduled time between them as it is along
+// the shape. Nothing when the fix is off the shape.
+struct progress {
+  n::stop_idx_t next_stop_;
+  std::chrono::seconds delay_;
+};
+std::optional<progress> locate_by_timetable(n::timetable const& tt,
+                                            n::rt_timetable const& rtt,
+                                            n::shapes_storage const* shapes,
+                                            vehicle const& v) {
+  auto fr = n::rt::frun{tt, &rtt, *v.run_};
+  fr.stop_range_ = {n::stop_idx_t{0U}, fr.size()};
+
+  struct stretch {
+    n::stop_idx_t from_, to_;
+    double distance_;
+    std::chrono::seconds gap_;
+    double along_, length_;
+  };
+  auto const t = v.timestamp_;
+  auto const sched = [&](n::stop_idx_t const i, n::event_type const ev) {
+    return std::chrono::sys_seconds{fr[i].scheduled_time(ev)};
+  };
+
+  auto best = std::optional<stretch>{};
+  auto stretches = std::vector<stretch>{};
+  auto points = std::vector<geo::latlng>{};
+  auto prev = std::optional<n::stop_idx_t>{};
+  for (auto const stop : fr) {
+    if (stop.is_cancelled()) {
+      continue;
+    }
+    if (prev.has_value()) {
+      points.clear();
+      fr.for_each_shape_point(
+          shapes, {*prev, static_cast<n::stop_idx_t>(stop.stop_idx_ + 1U)},
+          [&](geo::latlng const& p) { points.push_back(p); });
+      if (points.size() >= 2U) {
+        auto const on = geo::distance_to_polyline(v.pos_, points);
+        auto along = 0.0;
+        auto length = 0.0;
+        for (auto i = 1U; i < points.size(); ++i) {
+          auto const d = geo::distance(points[i - 1U], points[i]);
+          if (i - 1U < on.segment_idx_) {
+            along += d;
+          } else if (i - 1U == on.segment_idx_) {
+            along += geo::distance(points[i - 1U], on.best_);
+          }
+          length += d;
+        }
+        auto const dep = sched(*prev, n::event_type::kDep);
+        auto const arr = sched(stop.stop_idx_, n::event_type::kArr);
+        stretches.push_back(stretch{
+            .from_ = *prev,
+            .to_ = stop.stop_idx_,
+            .distance_ = on.distance_to_polyline_,
+            .gap_ = t < dep   ? dep - t
+                    : t > arr ? t - arr
+                              : std::chrono::seconds{0},
+            .along_ = along,
+            .length_ = length});
+      }
+    }
+    prev = stop.stop_idx_;
+  }
+  if (stretches.empty()) {
+    return std::nullopt;
+  }
+  auto const nearest =
+      std::ranges::min(stretches, {}, &stretch::distance_).distance_;
+  if (nearest > kMaxOffShape) {
+    return std::nullopt;
+  }
+  for (auto const& s : stretches) {
+    if (s.distance_ <= nearest + kSameDistance &&
+        (!best.has_value() ||
+         std::pair{s.gap_, s.distance_} < std::pair{best->gap_, best->distance_})) {
+      best = s;
+    }
+  }
+
+  auto const last = static_cast<n::stop_idx_t>(fr.size() - 1U);
+  auto const at_stop = [&](n::stop_idx_t const i) {
+    auto const dep = i == last ? sched(i, n::event_type::kArr)
+                               : sched(i, n::event_type::kDep);
+    return progress{.next_stop_ = i,
+                    .delay_ = std::max(std::chrono::seconds{0}, t - dep)};
+  };
+  if (best->along_ <= kAtStop) {
+    return at_stop(best->from_);
+  }
+  if (best->length_ - best->along_ <= kAtStop) {
+    return at_stop(best->to_);
+  }
+  auto const dep = sched(best->from_, n::event_type::kDep);
+  auto const arr = sched(best->to_, n::event_type::kArr);
+  auto const share = best->along_ / best->length_;
+  auto const due =
+      dep + std::chrono::seconds{static_cast<std::int64_t>(
+                std::lround(share * static_cast<double>((arr - dep).count())))};
+  return progress{.next_stop_ = best->to_, .delay_ = t - due};
+}
+
 }  // namespace
 
 void vehicles::add(n::timetable const& tt,
@@ -134,6 +275,17 @@ void vehicles::add(n::timetable const& tt,
   auto const today = std::chrono::floor<date::days>(message_time);
 
   for (auto const& entity : msg.entity()) {
+    if (entity.has_trip_update() && entity.trip_update().has_vehicle()) {
+      auto const& u = entity.trip_update();
+      auto const& d = u.vehicle();
+      if (auto key = trip_key(src, u.trip()); !key.empty()) {
+        named_.insert_or_assign(
+            std::move(key),
+            named{.id_ = d.has_id() ? fmt::format("{}_{}", tag, d.id())
+                                    : std::string{},
+                  .license_plate_ = d.license_plate()});
+      }
+    }
     if (!entity.has_vehicle()) {
       continue;
     }
@@ -194,6 +346,7 @@ void vehicles::add(n::timetable const& tt,
     }
 
     auto const& td = vp.trip();
+    v.trip_key_ = trip_key(src, td);
     if (td.has_route_id()) {
       v.route_ = tt.route_ids_[src].ids_.find(td.route_id());
     }
@@ -246,14 +399,11 @@ void vehicles::add(n::timetable const& tt,
   }
 }
 
-void vehicles::finish() {
+void vehicles::finish(n::timetable const& tt,
+                      n::rt_timetable const& rtt,
+                      n::shapes_storage const* shapes) {
   // A run with a fix isn't also drawn where its times put it.
   auto fixed = hash_set<std::uint64_t>{};
-  auto const run_key = [](n::rt::run const& r) {
-    return r.is_scheduled()
-               ? transport_key(r.t_)
-               : (std::uint64_t{1U} << 63U) | std::uint64_t{to_idx(r.rt_)};
-  };
   for (auto const& v : vehicles_) {
     if (v.run_.has_value() && !v.estimated_) {
       fixed.emplace(run_key(*v.run_));
@@ -264,44 +414,66 @@ void vehicles::finish() {
   });
 
   for (auto i = std::size_t{0U}; i != vehicles_.size(); ++i) {
-    auto const& v = vehicles_[i];
-    rtree_.add(v.pos_, i);
-    if (!v.run_.has_value()) {
+    rtree_.add(vehicles_[i].pos_, i);
+    if (vehicles_[i].run_.has_value()) {
+      by_run_[run_key(*vehicles_[i].run_)].push_back(i);
+    }
+  }
+
+  for (auto& [_, run] : by_run_) {
+    // Several reports of one run: an extra coach, a coupled set, a feed's
+    // duplicate. The one its trip update names stands for it, then fixes
+    // over estimates, the newer over the older.
+    auto const is_named = [&](vehicle const& v) {
+      auto const it = named_.find(v.trip_key_);
+      return !v.trip_key_.empty() && it != end(named_) &&
+             ((!it->second.id_.empty() && it->second.id_ == v.id_) ||
+              (!it->second.license_plate_.empty() &&
+               it->second.license_plate_ == v.license_plate_));
+    };
+    auto const rank = [&](std::size_t const i) {
+      auto const& v = vehicles_[i];
+      return std::tuple{is_named(v), !v.estimated_, v.timestamp_};
+    };
+    std::ranges::sort(run, std::greater<>{}, rank);
+
+    // The run's realtime is one vehicle's: the one it names, or, if it
+    // names none of them, none's for sure.
+    auto const n_fixed = std::ranges::count_if(
+        run, [&](std::size_t const i) { return !vehicles_[i].estimated_; });
+    if (n_fixed < 2) {
       continue;
     }
-
-    // Two reports of one run (a feed's duplicate, a coupled set): a fix
-    // stands for it over an estimate, and the newer over the older.
-    auto const keep = [&](auto& map, auto const key) {
-      auto const [it, inserted] = map.emplace(key, i);
-      auto const& kept = vehicles_[it->second];
-      if (!inserted && std::pair{!kept.estimated_, kept.timestamp_} <
-                           std::pair{!v.estimated_, v.timestamp_}) {
-        it->second = i;
+    auto const named_one = is_named(vehicles_[run.front()]);
+    for (auto const [k, i] : utl::enumerate(run)) {
+      auto& v = vehicles_[i];
+      if ((k == 0U && named_one) || v.estimated_) {
+        continue;
       }
-    };
-    if (v.run_->is_scheduled()) {
-      keep(by_transport_, transport_key(v.run_->t_));
-    } else {
-      keep(by_rt_transport_, to_idx(v.run_->rt_));
+      v.own_progress_ = true;
+      if (auto const p = locate_by_timetable(tt, rtt, shapes, v);
+          p.has_value()) {
+        v.delay_ = p->delay_;
+        v.next_stop_ = p->next_stop_;
+      }
     }
   }
 }
 
 vehicle const* vehicles::for_run(n::rt::run const& r) const {
-  if (r.is_scheduled()) {
-    if (auto const it = by_transport_.find(transport_key(r.t_));
-        it != end(by_transport_)) {
-      return &vehicles_[it->second];
+  auto const it = by_run_.find(run_key(r));
+  return it == end(by_run_) ? nullptr : &vehicles_[it->second.front()];
+}
+
+std::vector<vehicle const*> vehicles::all_for_run(
+    n::rt::run const& r) const {
+  auto out = std::vector<vehicle const*>{};
+  if (auto const it = by_run_.find(run_key(r)); it != end(by_run_)) {
+    for (auto const i : it->second) {
+      out.push_back(&vehicles_[i]);
     }
   }
-  if (r.is_rt()) {
-    if (auto const it = by_rt_transport_.find(to_idx(r.rt_));
-        it != end(by_rt_transport_)) {
-      return &vehicles_[it->second];
-    }
-  }
-  return nullptr;
+  return out;
 }
 
 }  // namespace motis::busz
