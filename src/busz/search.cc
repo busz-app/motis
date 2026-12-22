@@ -111,9 +111,30 @@ std::vector<api::BuszStopRoute> stop_routes(n::timetable const& tt,
   // Every transport: nigiri files trips with the same stops and class as
   // one route whatever their own route, the 1's and the 5's alike.
   auto seen = std::set<std::pair<n::source_idx_t, n::route_id_idx_t>>{};
+  // A transport can run several trips one after the other (in-seat
+  // transfers): only those with a section to or from this stop call here,
+  // both where one hands over to the next.
+  auto at_stop = std::vector<unsigned>{};
   for (auto const r : tt.location_routes_[l]) {
+    at_stop.clear();
+    auto const stops = tt.route_location_seq_[r];
+    for (auto i = 0U; i != stops.size(); ++i) {
+      if (n::stop{stops[i]}.location_idx() != l) {
+        continue;
+      }
+      if (i != 0U) {
+        at_stop.push_back(i - 1U);
+      }
+      if (i + 1U != stops.size()) {
+        at_stop.push_back(i);
+      }
+    }
     for (auto const t : tt.route_transport_ranges_[r]) {
-      for (auto const section : tt.transport_to_trip_section_[t]) {
+      auto const sections = tt.transport_to_trip_section_[t];
+      // One entry stands for every section.
+      auto const n = sections.size() == 1U ? 1U : at_stop.size();
+      for (auto i = 0U; i != n; ++i) {
+        auto const section = sections[sections.size() == 1U ? 0U : at_stop[i]];
         for (auto const trip : tt.merged_trips_[section]) {
           auto const src = tt.trip_id_src_[tt.trip_ids_[trip].front()];
           auto const route = tt.trip_route_id_[trip];

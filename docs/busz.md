@@ -103,7 +103,8 @@ timetable:
   runs, and its name where the route's layout gives one.
 - `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
   there (`routes`: short name, colour and text colour), numbers first in
-  order.
+  order. Of trips run one after the other as an in-seat transfer, only
+  those that call at the stop count: both where one becomes the other.
 - `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the
   vehicle is on starts at the fix, at the fix's time to the second, and
   arrives at the next stop no sooner than the rest of the way allows. The
