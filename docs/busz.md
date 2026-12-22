@@ -185,13 +185,21 @@ routes:
             stops: [ … ]
             letter: A
             note: "…"
-            trips: [ … ]      # only these of its trips, if set
+            shapes: ["709"]   # only its trips on these shape_ids, if set
 names:                        # pattern names
   - route: "400"
     stops: [ … ]
     name: "…"
 ```
 
-A member without `trips` covers the pattern's trips that no other member of
-the group names. The load logs how many entries the timetable lacks; a
-route left with no group keeps the derived one.
+A member without `shapes` covers the pattern's trips that no other member of
+the group names. A trip on a shape no member names, where every member of
+its pattern in the group is limited to some, is left out. Trips are told
+apart by shape because the operator reissues their ids and times with each
+timetable, while its shapes stay; nigiri doesn't keep `shape_id`, so the
+dataset's `trips.txt` is read for them when the server starts, and has to be
+the one the timetable was imported from.
+
+The load logs how many entries match nothing in the timetable and names the
+first few, as an error when there are any: a sign the feed has moved on from
+the file. A route left with no group keeps the derived one.

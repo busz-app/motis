@@ -20,6 +20,7 @@
 #include "nigiri/shapes_storage.h"
 #include "nigiri/timetable.h"
 
+#include "motis/busz/feed_file.h"
 #include "motis/busz/patterns.h"
 #include "motis/config.h"
 #include "motis/tag_lookup.h"
@@ -44,7 +45,7 @@ struct ov_member {
   std::vector<std::string> stops;
   std::optional<std::string> letter;
   std::optional<std::string> note;
-  std::optional<std::vector<std::string>> trips;
+  std::optional<std::vector<std::string>> shapes;
 };
 
 struct ov_group {
@@ -85,6 +86,21 @@ bool is_loop(n::timetable const& tt,
   return stops.size() > 2U &&
          name_of(tt, stops.front()) == name_of(tt, stops.back());
 }
+
+// What the timetable lacks of a layout: all counted, the first few named.
+struct unmatched {
+  template <typename... Args>
+  void add(fmt::format_string<Args...> const f, Args&&... args) {
+    if (count_++ < kNamed) {
+      names_ += names_.empty() ? ": " : ", ";
+      names_ += fmt::format(f, std::forward<Args>(args)...);
+    }
+  }
+
+  static constexpr auto kNamed = 5U;
+  unsigned count_{0U};
+  std::string names_;
+};
 
 // Whether a's names are a run of b's.
 bool is_run_of(n::timetable const& tt,
@@ -307,7 +323,15 @@ layouts::layouts(n::timetable const& tt,
     auto const ov =
         rfl::yaml::read<overrides, rfl::DefaultIfMissing>(*content).value();
     auto const src = tags.get_src(tag);
-    auto missing = 0U;
+    auto missing = unmatched{};
+
+    // nigiri doesn't keep the feed's shape ids.
+    auto shape_ids = hash_map<n::trip_idx_t, std::string>{};
+    read_feed_trips(tt, src, d.path_, [&](feed_trip const& x) {
+      if (!x.shape_id_.empty()) {
+        shape_ids.emplace(x.trip_, x.shape_id_);
+      }
+    });
 
     auto const find_stops = [&](std::vector<std::string> const& ids) {
       auto out = std::vector<n::location_idx_t>{};
@@ -316,7 +340,7 @@ layouts::layouts(n::timetable const& tt,
             l.has_value()) {
           out.push_back(*l);
         } else {
-          ++missing;
+          missing.add("stop {}", id);
         }
       }
       return out;
@@ -380,14 +404,14 @@ layouts::layouts(n::timetable const& tt,
       if (p.has_value()) {
         names_[*p] = x.name;
       } else {
-        ++missing;
+        missing.add("route {}'s pattern named {}", x.route, x.name);
       }
     }
 
     for (auto const& [route_id, x] : ov.routes.value_or(std::map<std::string, ov_route>{})) {
       auto const r = find_route(route_id);
       if (!r.has_value()) {
-        ++missing;
+        missing.add("route {}", route_id);
         continue;
       }
       auto& layout = routes_[route_key(src, *r)];
@@ -400,7 +424,8 @@ layouts::layouts(n::timetable const& tt,
           auto const mr = om.route.has_value() ? find_route(*om.route) : r;
           auto stops = find_stops(om.stops);
           if (!mr.has_value() || stops.size() < 2U) {
-            ++missing;
+            missing.add("route {} group {}'s main path {}", route_id, og.id,
+                        om.name.value_or(""));
             continue;
           }
           auto m = main_path{.src_ = src,
@@ -430,22 +455,30 @@ layouts::layouts(n::timetable const& tt,
             return find_pattern(ri, find_stops(om.stops));
           });
           if (!p.has_value()) {
-            ++missing;
+            missing.add("route {} group {}'s member {} of route {}", route_id,
+                        og.id, om.letter.value_or("without a letter"),
+                        om.route);
             continue;
           }
           auto mem = member{.pattern_ = *p,
                             .letter_ = om.letter.value_or(""),
                             .note_ = om.note.value_or("")};
-          if (om.trips.has_value()) {
-            auto const wanted = std::set<std::string_view>{begin(*om.trips),
-                                                           end(*om.trips)};
+          if (om.shapes.has_value()) {
+            auto run = std::set<std::string_view>{};
             for (auto const t : ps.patterns_[*p].trips_) {
-              if (wanted.contains(
-                      tt.trip_id_strings_[tt.trip_ids_[t].front()].view())) {
+              auto const shape = shape_ids.find(t);
+              if (shape != end(shape_ids) &&
+                  std::ranges::contains(*om.shapes, shape->second)) {
                 mem.trips_.push_back(t);
+                run.insert(shape->second);
               }
             }
-            missing += static_cast<unsigned>(wanted.size() - mem.trips_.size());
+            for (auto const& shape : *om.shapes) {
+              if (!run.contains(shape)) {
+                missing.add("shape {} in route {} group {}", shape, route_id,
+                            og.id);
+              }
+            }
             if (mem.trips_.empty()) {
               continue;
             }
@@ -466,12 +499,14 @@ layouts::layouts(n::timetable const& tt,
       }
     }
 
-    n::log(n::log_lvl::info, "motis.busz",
-           "{}: layout from {}: {} routes, {} names, {} entries not found",
+    n::log(missing.count_ == 0U ? n::log_lvl::info : n::log_lvl::error,
+           "motis.busz",
+           "{}: layout from {}: {} routes, {} names, {} entries not found{}{}",
            tag, *d.busz_layout_,
            ov.routes.transform([](auto const& x) { return x.size(); }).value_or(0U),
            ov.names.transform([](auto const& x) { return x.size(); }).value_or(0U),
-           missing);
+           missing.count_, missing.names_,
+           missing.count_ > unmatched::kNamed ? ", …" : "");
   }
 }
 

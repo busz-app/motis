@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iostream>
+#include <sstream>
 
 #include "utl/init_from.h"
 
@@ -49,12 +51,12 @@ R2,TUKE,2,Uránváros - Főpályaudvar,3,0055A5,FFFFFF
 R3,OTHER,3,,3,,
 
 # trips.txt
-route_id,service_id,trip_id,trip_headsign,direction_id
-R2,S,T2,Főpályaudvar,0
-R2,S,T1,Főpályaudvar,0
-R2,S,T3,Uránváros,1
-R2,S,T4,Mecsek Áruház,0
-R3,S,X1,Uránváros,0
+route_id,service_id,"trip_id",trip_headsign,direction_id,shape_id
+R2,S,T2,Főpályaudvar,0,"709, esti"
+R2,S,T1,"Főpályaudvar",0,703
+R2,S,T3,Uránváros,1,704
+R2,S,T4,Mecsek Áruház,0,
+R3,S,X1,Uránváros,0,1
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -226,9 +228,10 @@ TEST(busz, route_layout) {
   std::filesystem::create_directories("test/data_busz_layout", ec);
 
   // The 2's outbound laid out by hand: its main path, one drawn across
-  // stops no pattern runs, T2 of the main path's pattern lettered apart, the
-  // turn at B lettered with a note, and the 3, another route, listed with
-  // its own letter. One trip and one stop list match nothing.
+  // stops no pattern runs, T2's shape of the main path's pattern lettered
+  // apart, the turn at B lettered with a note, and the 3, another route,
+  // listed with its own letter. One shape and one stop list match nothing.
+  // Group L lists the main path's pattern by T1's shape alone.
   auto const layout = std::string{"test/data_busz_layout/tuke.yaml"};
   {
     auto out = std::ofstream{layout};
@@ -250,7 +253,7 @@ TEST(busz, route_layout) {
             stops: [A, B, C]
             letter: E
             note: "Esti járat"
-            trips: [T2, T9]
+            shapes: ["709, esti", "999"]
           - route: R2
             stops: [A, B]
             letter: F
@@ -260,6 +263,13 @@ TEST(busz, route_layout) {
             letter: "3"
           - route: R2
             stops: [A, Z]
+      - id: L
+        mains:
+          - stops: [A, B, C]
+        members:
+          - route: R2
+            stops: [A, B, C]
+            shapes: ["703"]
 names:
   - route: R2
     stops: [A, B]
@@ -276,7 +286,15 @@ names:
                                             .busz_layout_ = layout}}}},
       .street_routing_ = false};
   import(c, "test/data_busz_layout");
+  auto log = std::stringstream{};
+  auto* const clog = std::clog.rdbuf(log.rdbuf());
   auto d = data{"test/data_busz_layout", c};
+  std::clog.rdbuf(clog);
+  // The shape, Z, and the member stopping there.
+  EXPECT_NE(std::string::npos,
+            log.str().find("3 entries not found: shape 999 in route R2 group "
+                           "O, stop Z, route R2 group O's member"))
+      << log.str();
   d.init_rtt(date::sys_days{2026_y / December / 17});
 
   auto const route = utl::init_from<busz::ep::route>(d).value();
@@ -300,7 +318,7 @@ names:
   ASSERT_NE(end(res.patterns_), named);
   EXPECT_EQ("Uránváros ▶︎ Mecsek Áruház", named->name_);
 
-  ASSERT_EQ(1U, res.groups_.size());
+  ASSERT_EQ(2U, res.groups_.size());
   auto const& g = res.groups_[0];
   EXPECT_EQ("O", g.id_);
   ASSERT_EQ(2U, g.mainPaths_.size());
@@ -343,6 +361,16 @@ names:
     EXPECT_EQ("F", tt.notes_[1].letter_);
     EXPECT_EQ(std::vector<std::string>{"2"}, tt.notes_[1].lines_);
     EXPECT_EQ("Mecsek Áruházig", tt.notes_[1].note_);
+  }
+
+  {
+    // T2 runs a shape no member of L names, and every member of its pattern
+    // there is limited to some: it stays unlisted.
+    auto const tt = timetable(
+        "/api/busz/group-timetable?route=tuke_R2&group=L&stop=tuke_A"
+        "&date=2026-12-17");
+    ASSERT_EQ(1U, tt.departures_.size());
+    EXPECT_EQ("20261217_10:00_tuke_T1", tt.departures_[0].tripId_);
   }
 
   {
