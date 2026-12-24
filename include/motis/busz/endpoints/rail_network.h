@@ -10,7 +10,7 @@ struct rail_network;
 
 namespace motis::busz::ep {
 
-// GET /api/busz/rail-network
+// GET /api/busz/rail-network[?modes=SUBWAY]
 struct rail_network {
   api::buszRailNetwork_response operator()(boost::urls::url_view const&) const;
 

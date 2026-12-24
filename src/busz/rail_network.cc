@@ -3,8 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <numbers>
+#include <tuple>
 #include <utility>
+
+#include "fmt/format.h"
 
 #include "geo/latlng.h"
 #include "geo/polyline.h"
@@ -14,6 +19,7 @@
 
 #include "motis/busz/patterns.h"
 #include "motis/polyline.h"
+#include "motis/tag_lookup.h"
 #include "motis/types.h"
 
 namespace n = nigiri;
@@ -122,6 +128,152 @@ struct call {
   n::stop_idx_t first_, last_;
 };
 
+struct run {
+  pattern const* pattern_;
+  std::vector<call> calls_;
+};
+
+run to_run(n::timetable const& tt, pattern const& p) {
+  auto out = run{&p, {}};
+  auto& calls = out.calls_;
+  for (auto i = n::stop_idx_t{0U}; i != p.stops_.size(); ++i) {
+    auto const s = station_of(tt, p.stops_[i]);
+    if (!calls.empty() && calls.back().station_ == s) {
+      calls.back().last_ = i;
+    } else {
+      calls.push_back({s, i, i});
+    }
+  }
+  return out;
+}
+
+// A run's way from its k-th station to the next, by its shape. Empty
+// without one.
+geo::polyline shape_of_leg(n::shapes_storage const* shapes,
+                           run const& r,
+                           std::size_t const k) {
+  if (shapes == nullptr || !r.pattern_->shape_trip_.has_value()) {
+    return {};
+  }
+  auto const part = shapes->get_shape(
+      *r.pattern_->shape_trip_,
+      n::interval{r.calls_[k].last_,
+                  static_cast<n::stop_idx_t>(r.calls_[k + 1U].first_ + 1U)});
+  return part.size() < 2U ? geo::polyline{}
+                          : geo::polyline{begin(part), end(part)};
+}
+
+// Adds a leg to the line it goes on from, their joint once.
+void append(geo::polyline& line, auto const from, auto const to) {
+  auto const start = line.size();
+  line.insert(end(line), from, to);
+  if (start != 0U && line[start - 1U] == line[start]) {
+    line.erase(begin(line) + static_cast<std::ptrdiff_t>(start));
+  }
+}
+
+api::BuszRailLine to_line(geo::polyline const& line) {
+  auto const x = to_polyline<6>(simplify(line));
+  auto out = api::BuszRailLine{};
+  out.points_ = x.points_;
+  out.precision_ = x.precision_;
+  out.length_ = x.length_;
+  return out;
+}
+
+// Tells whether one of some runs goes from a station to another with
+// stations between, and no long way round.
+struct ways {
+  ways(n::timetable const& tt, std::vector<run> const& runs)
+      : tt_{tt}, runs_{runs} {
+    for (auto r = 0U; r != runs.size(); ++r) {
+      for (auto const& c : runs[r].calls_) {
+        auto& list = at_[c.station_];
+        if (list.empty() || list.back() != r) {
+          list.push_back(r);
+        }
+      }
+    }
+  }
+
+  bool covered(n::location_idx_t const from, n::location_idx_t const to) const {
+    auto const pos = [&](n::location_idx_t const l) {
+      return tt_.locations_.coordinates_[l];
+    };
+    auto const direct = geo::distance(pos(from), pos(to));
+    auto const it = at_.find(from);
+    if (it == end(at_)) {
+      return false;
+    }
+    for (auto const r : it->second) {
+      auto const& calls = runs_[r].calls_;
+      for (auto i = 0U; i != calls.size(); ++i) {
+        if (calls[i].station_ != from) {
+          continue;
+        }
+        for (auto j = 0U; j != calls.size(); ++j) {
+          if (calls[j].station_ != to || (i > j ? i - j : j - i) < 2U) {
+            continue;
+          }
+          auto way = 0.0;
+          for (auto k = std::min(i, j); k != std::max(i, j); ++k) {
+            way += geo::distance(pos(calls[k].station_),
+                                 pos(calls[k + 1U].station_));
+          }
+          if (way <= kMaxDetour * direct) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  n::timetable const& tt_;
+  std::vector<run> const& runs_;
+  hash_map<n::location_idx_t, std::vector<std::size_t>> at_;
+};
+
+// One route's lines: its longest run whole, then of the others, longest
+// first, the stretches none before has. A run back the other way, or one
+// turning short, has none.
+std::vector<geo::polyline> route_lines(n::timetable const& tt,
+                                       n::shapes_storage const* shapes,
+                                       std::vector<run> runs) {
+  // Of two as long, the one with a shape, then the busier.
+  auto const rank = [](run const& r) {
+    return std::tuple{r.calls_.size(), r.pattern_->shape_trip_.has_value(),
+                      r.pattern_->trips_.size()};
+  };
+  std::ranges::stable_sort(runs, std::greater<>{}, rank);
+  auto const all = ways{tt, runs};
+  auto drawn = hash_set<std::uint64_t>{};
+  auto out = std::vector<geo::polyline>{};
+  for (auto const& r : runs) {
+    auto line = geo::polyline{};
+    auto const finish = [&]() {
+      if (!line.empty()) {
+        out.push_back(std::exchange(line, {}));
+      }
+    };
+    for (auto k = 0U; k + 1U < r.calls_.size(); ++k) {
+      auto const a = r.calls_[k].station_;
+      auto const b = r.calls_[k + 1U].station_;
+      if (all.covered(a, b) || !drawn.insert(pair_key(a, b)).second) {
+        finish();
+        continue;
+      }
+      auto leg = shape_of_leg(shapes, r, k);
+      if (leg.empty()) {
+        leg = {tt.locations_.coordinates_[a], tt.locations_.coordinates_[b]};
+      }
+      append(line, begin(leg), end(leg));
+    }
+    finish();
+  }
+  return out;
+}
+
 struct leg {
   n::location_idx_t from_, to_;
   geo::polyline line_;  // from `from_` to `to_`
@@ -132,51 +284,55 @@ struct leg {
 }  // namespace
 
 rail_network::rail_network(n::timetable const& tt,
+                           tag_lookup const& tags,
                            n::shapes_storage const* shapes,
                            patterns const& ps) {
   auto const pos = [&](n::location_idx_t const l) {
     return tt.locations_.coordinates_[l];
   };
 
-  // --- Every train pattern's calls ---
-  auto runs = std::vector<std::pair<pattern const*, std::vector<call>>>{};
+  // --- Every train pattern's calls, and the metro's by route ---
+  auto runs = std::vector<run>{};
+  auto metro = std::map<std::pair<n::source_idx_t, n::route_id_idx_t>,
+                        std::vector<run>>{};
   for (auto const& p : ps.patterns_) {
     if (p.trips_.empty() || p.stops_.size() < 2U) {
       continue;
     }
     auto const t = tt.trip_transport_ranges_[p.trips_.front()].front().first;
-    if (!is_train(tt.route_clasz_[tt.transport_route_[t]])) {
+    auto const c = tt.route_clasz_[tt.transport_route_[t]];
+    if (!is_train(c) && c != n::clasz::kSubway) {
       continue;
     }
-    auto calls = std::vector<call>{};
-    for (auto i = n::stop_idx_t{0U}; i != p.stops_.size(); ++i) {
-      auto const s = station_of(tt, p.stops_[i]);
-      if (!calls.empty() && calls.back().station_ == s) {
-        calls.back().last_ = i;
-      } else {
-        calls.push_back({s, i, i});
-      }
+    if (auto r = to_run(tt, p); r.calls_.size() >= 2U) {
+      auto& list = is_train(c) ? runs : metro[{p.src_, p.route_}];
+      list.push_back(std::move(r));
     }
-    if (calls.size() >= 2U) {
-      runs.emplace_back(&p, std::move(calls));
+  }
+
+  for (auto& [key, of_route] : metro) {
+    auto const [src, r] = key;
+    auto const& routes = tt.route_ids_[src];
+    for (auto const& x : route_lines(tt, shapes, std::move(of_route))) {
+      auto line = to_line(x);
+      line.routeId_ =
+          fmt::format("{}_{}", tags.get_tag(src), routes.ids_.get(r));
+      line.routeShortName_ = std::string{
+          tt.get_default_translation(routes.route_id_short_names_[r])};
+      line.routeColor_ = n::to_str(routes.route_id_colors_[r].color_);
+      metro_.push_back(std::move(line));
     }
   }
 
   // --- One leg a pair of stations, by the shape where any train has one ---
   auto legs = std::vector<leg>{};
   auto by_pair = hash_map<std::uint64_t, std::size_t>{};
-  for (auto const& [p, calls] : runs) {
-    for (auto k = 0U; k + 1U < calls.size(); ++k) {
-      auto const& a = calls[k];
-      auto const& b = calls[k + 1U];
-      auto line = geo::polyline{};
-      if (shapes != nullptr && p->shape_trip_.has_value()) {
-        auto const part = shapes->get_shape(
-            *p->shape_trip_,
-            n::interval{a.last_, static_cast<n::stop_idx_t>(b.first_ + 1U)});
-        line.assign(begin(part), end(part));
-      }
-      auto const shaped = line.size() >= 2U;
+  for (auto const& r : runs) {
+    for (auto k = 0U; k + 1U < r.calls_.size(); ++k) {
+      auto const& a = r.calls_[k];
+      auto const& b = r.calls_[k + 1U];
+      auto line = shape_of_leg(shapes, r, k);
+      auto const shaped = !line.empty();
       if (!shaped) {
         line = {pos(a.station_), pos(b.station_)};
       }
@@ -192,47 +348,9 @@ rail_network::rail_network(n::timetable const& tt,
   }
 
   // --- Leave out the legs another train runs with stations between ---
-  auto at = hash_map<n::location_idx_t, std::vector<std::size_t>>{};
-  for (auto r = 0U; r != runs.size(); ++r) {
-    for (auto const& c : runs[r].second) {
-      auto& list = at[c.station_];
-      if (list.empty() || list.back() != r) {
-        list.push_back(r);
-      }
-    }
-  }
-  auto const covered = [&](leg const& l) {
-    auto const direct = geo::distance(pos(l.from_), pos(l.to_));
-    auto const it = at.find(l.from_);
-    if (it == end(at)) {
-      return false;
-    }
-    for (auto const r : it->second) {
-      auto const& calls = runs[r].second;
-      for (auto i = 0U; i != calls.size(); ++i) {
-        if (calls[i].station_ != l.from_) {
-          continue;
-        }
-        for (auto j = 0U; j != calls.size(); ++j) {
-          if (calls[j].station_ != l.to_ ||
-              (i > j ? i - j : j - i) < 2U) {
-            continue;
-          }
-          auto way = 0.0;
-          for (auto k = std::min(i, j); k != std::max(i, j); ++k) {
-            way += geo::distance(pos(calls[k].station_),
-                                 pos(calls[k + 1U].station_));
-          }
-          if (way <= kMaxDetour * direct) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  };
+  auto const trains = ways{tt, runs};
   for (auto& l : legs) {
-    l.dropped_ = covered(l);
+    l.dropped_ = trains.covered(l.from_, l.to_);
   }
 
   // --- Join the legs through every station only two of them meet at ---
@@ -246,23 +364,18 @@ rail_network::rail_network(n::timetable const& tt,
   auto used = std::vector<bool>(legs.size(), false);
   auto const walk = [&](std::size_t const first, n::location_idx_t const from) {
     auto line = geo::polyline{};
-    auto const append = [&](std::size_t const i, n::location_idx_t const via) {
+    auto const follow = [&](std::size_t const i, n::location_idx_t const via) {
       auto const& l = legs[i];
       auto const forward = l.from_ == via;
-      auto const start = line.size();
       if (forward) {
-        line.insert(end(line), begin(l.line_), end(l.line_));
+        append(line, begin(l.line_), end(l.line_));
       } else {
-        line.insert(end(line), l.line_.rbegin(), l.line_.rend());
-      }
-      // The joint, once.
-      if (start != 0U && line[start - 1U] == line[start]) {
-        line.erase(begin(line) + static_cast<std::ptrdiff_t>(start));
+        append(line, l.line_.rbegin(), l.line_.rend());
       }
       used[i] = true;
       return forward ? l.to_ : l.from_;
     };
-    auto station = append(first, from);
+    auto station = follow(first, from);
     while (true) {
       auto const it = ends.find(station);
       if (it == end(ends) || it->second.size() != 2U) {
@@ -273,9 +386,9 @@ rail_network::rail_network(n::timetable const& tt,
       if (used[next]) {
         break;
       }
-      station = append(next, station);
+      station = follow(next, station);
     }
-    lines_.push_back(to_polyline<6>(simplify(line)));
+    lines_.push_back(to_line(line));
   };
   // From every end and junction first, then round what is left: loops.
   for (auto const& [station, list] : ends) {

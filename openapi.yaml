@@ -3942,7 +3942,23 @@ paths:
         station between. A leg another train runs with stations between is
         left out, as that train's legs draw it. Trains are MOTIS's `RAIL`
         but the metro. Changes only with an import.
+
+        With `modes=SUBWAY`, the metro instead: the lines of each route
+        apart, with its id, name and colour. Two routes sharing a stretch
+        both draw it, both directions of one draw it once.
       operationId: buszRailNetwork
+      parameters:
+        - name: modes
+          in: query
+          required: false
+          description: |
+            Optional. `SUBWAY` for the metro. Without it, the railway. Any
+            other mode is refused.
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/Mode'
+          explode: false
       responses:
         '200':
           description: The lines, at precision 6
@@ -3951,7 +3967,13 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/EncodedPolyline'
+                  $ref: '#/components/schemas/BuszRailLine'
+        '400':
+          description: A mode other than `SUBWAY`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/busz/routes:
     get:
@@ -5053,6 +5075,32 @@ components:
       enum:
         - NONE
         - COMPULSORY
+
+    BuszRailLine:
+      description: |
+        busz: a line of the rail network, encoded as `EncodedPolyline` is.
+        The metro's say which route's they are.
+      type: object
+      required:
+        - points
+        - precision
+        - length
+      properties:
+        points:
+          type: string
+        precision:
+          type: integer
+        length:
+          description: The number of points in the string
+          type: integer
+          minimum: 0
+        routeId:
+          type: string
+        routeShortName:
+          type: string
+        routeColor:
+          description: GTFS `route_color`, hex without `#`; absent if unset.
+          type: string
 
     BuszStopRoute:
       description: |

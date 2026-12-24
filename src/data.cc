@@ -392,8 +392,8 @@ void data::load_busz_patterns() {
   busz_bearings_ = std::make_unique<busz::bearings>(*tt_, *tags_, config_);
   busz::register_bearings(tt_.get(), busz_bearings_.get());
   busz_trains_ = std::make_unique<busz::train_numbers>(*tt_);
-  busz_rail_ = std::make_unique<busz::rail_network>(*tt_, shapes_.get(),
-                                                    *busz_patterns_);
+  busz_rail_ = std::make_unique<busz::rail_network>(
+      *tt_, *tags_, shapes_.get(), *busz_patterns_);
   n::log(n::log_lvl::info, "motis.busz",
          "{} route patterns and their layouts, {} rail lines, in {} ms",
          busz_patterns_->patterns_.size(), busz_rail_->lines_.size(),

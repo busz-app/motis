@@ -21,12 +21,17 @@ struct patterns;
 // the map. The legs are joined into the longest lines that meet no other at
 // a station between, so the map gets hundreds of lines rather than
 // thousands. Built once per timetable.
+//
+// The metro is kept apart, by route: each route's longest pattern as one
+// line, then what its other patterns run besides (a branch, a depot run).
 struct rail_network {
   rail_network(nigiri::timetable const&,
+               tag_lookup const&,
                nigiri::shapes_storage const*,
                patterns const&);
 
-  std::vector<api::EncodedPolyline> lines_;
+  std::vector<api::BuszRailLine> lines_;
+  std::vector<api::BuszRailLine> metro_;
 };
 
 }  // namespace motis::busz

@@ -116,3 +116,140 @@ TEST(busz, rail_network) {
   EXPECT_TRUE(has({r, s, l}));
   EXPECT_TRUE(has({r, m}));
 }
+
+namespace {
+
+// The M1 with a shape, its way back without one and on other platforms, a
+// train turning short at Oktogon, a fast one past it, and one on to the
+// depot from there. The M2 shares the M1's stretch from Deák to Oktogon and
+// has no colour. A suburban train, which is no metro.
+constexpr auto const kMetro = R"(
+# agency.txt
+agency_id,agency_name,agency_url,agency_timezone
+BKK,BKK,https://bkk.hu,Europe/Budapest
+
+# stops.txt
+stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
+D,Deák Ferenc tér,47.4970,19.0540,1,
+D1,Deák Ferenc tér,47.4971,19.0540,0,D
+D2,Deák Ferenc tér,47.4969,19.0540,0,D
+O,Oktogon,47.5050,19.0630,1,
+O1,Oktogon,47.5051,19.0630,0,O
+O2,Oktogon,47.5049,19.0630,0,O
+M,Mexikói út,47.5120,19.0800,1,
+M1,Mexikói út,47.5121,19.0800,0,M
+M2,Mexikói út,47.5119,19.0800,0,M
+G,Depot,47.5150,19.0600,0,
+A,Astoria,47.4940,19.0600,0,
+
+# routes.txt
+route_id,agency_id,route_short_name,route_long_name,route_type,route_color
+5100,BKK,M1,,1,FFD800
+5200,BKK,M2,,1,
+H5,BKK,H5,,109,
+
+# trips.txt
+route_id,service_id,trip_id,direction_id,shape_id
+5100,X,A1,0,yellow
+5100,X,A2,1,
+5100,X,A3,0,
+5100,X,A4,0,
+5100,X,A5,0,
+5200,X,B1,0,
+H5,X,C1,0,
+
+# shapes.txt
+shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+yellow,47.4971,19.0540,1
+yellow,47.5030,19.0550,2
+yellow,47.5051,19.0630,3
+yellow,47.5121,19.0800,4
+
+# stop_times.txt
+trip_id,arrival_time,departure_time,stop_id,stop_sequence
+A1,10:00:00,10:00:00,D1,1
+A1,10:05:00,10:05:00,O1,2
+A1,10:10:00,10:10:00,M1,3
+A2,11:00:00,11:00:00,M2,1
+A2,11:05:00,11:05:00,O2,2
+A2,11:10:00,11:10:00,D2,3
+A3,12:00:00,12:00:00,D1,1
+A3,12:05:00,12:05:00,O1,2
+A4,13:00:00,13:00:00,D1,1
+A4,13:08:00,13:08:00,M1,2
+A5,14:00:00,14:00:00,D1,1
+A5,14:05:00,14:05:00,O1,2
+A5,14:10:00,14:10:00,G,3
+B1,10:00:00,10:00:00,A,1
+B1,10:03:00,10:03:00,D1,2
+B1,10:08:00,10:08:00,O1,3
+C1,10:00:00,10:00:00,A,1
+C1,10:20:00,10:20:00,G,2
+
+# calendar_dates.txt
+service_id,date,exception_type
+X,20261217,1
+)";
+
+}  // namespace
+
+TEST(busz, metro_network) {
+  auto ec = std::error_code{};
+  std::filesystem::remove_all("test/data_busz_metro", ec);
+
+  auto const c =
+      config{.timetable_ =
+                 config::timetable{.first_day_ = "2026-12-16",
+                                   .num_days_ = 3,
+                                   .datasets_ = {{"bkk", {.path_ = kMetro}}}},
+             .street_routing_ = false};
+  import(c, "test/data_busz_metro");
+  auto d = data{"test/data_busz_metro", c};
+
+  auto const ep = utl::init_from<busz::ep::rail_network>(d).value();
+
+  // Whether x is the line through these, one way or the other.
+  auto const is = [](api::BuszRailLine const& x,
+                     std::vector<geo::latlng> const& points) {
+    auto const line = geo::decode_polyline<6>(x.points_);
+    auto const same = [&](std::vector<geo::latlng> const& s) {
+      return std::ranges::equal(line, s,
+                                [](geo::latlng const& a, geo::latlng const& b) {
+                                  return geo::distance(a, b) < 1.0;
+                                });
+    };
+    auto reversed = points;
+    std::ranges::reverse(reversed);
+    return same(points) || same(reversed);
+  };
+
+  // The railway: the suburban train alone, naming no route.
+  auto const railway = ep("/api/busz/rail-network");
+  ASSERT_EQ(1U, railway.size());
+  EXPECT_TRUE(is(railway[0], {{47.4940, 19.0600}, {47.5150, 19.0600}}));
+  auto const json = boost::json::value_from(railway[0]).as_object();
+  EXPECT_EQ(3U, json.size());  // points, precision and length
+
+  auto const metro = ep("/api/busz/rail-network?modes=SUBWAY");
+  ASSERT_EQ(3U, metro.size());
+
+  // The M1 from end to end once, by its shape; to the depot apart.
+  EXPECT_EQ("bkk_5100", metro[0].routeId_);
+  EXPECT_EQ("M1", metro[0].routeShortName_);
+  EXPECT_EQ("ffd800", metro[0].routeColor_);
+  EXPECT_TRUE(is(metro[0], {{47.4971, 19.0540},
+                            {47.5030, 19.0550},
+                            {47.5051, 19.0630},
+                            {47.5121, 19.0800}}));
+  EXPECT_EQ("bkk_5100", metro[1].routeId_);
+  EXPECT_TRUE(is(metro[1], {{47.5050, 19.0630}, {47.5150, 19.0600}}));
+
+  // The M2 whole, along the M1 too.
+  EXPECT_EQ("bkk_5200", metro[2].routeId_);
+  EXPECT_FALSE(metro[2].routeColor_.has_value());
+  EXPECT_TRUE(is(metro[2],
+                 {{47.4940, 19.0600}, {47.4970, 19.0540}, {47.5050, 19.0630}}));
+
+  EXPECT_ANY_THROW(ep("/api/busz/rail-network?modes=RAIL"));
+  EXPECT_ANY_THROW(ep("/api/busz/rail-network?modes=SUBWAY,RAIL"));
+}

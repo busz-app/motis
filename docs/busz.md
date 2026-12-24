@@ -106,6 +106,13 @@ timetable:
   other at a station between. A leg some other train runs with stations
   between (an express past a halt) is left out, as that train draws it,
   unless its way round is over 1.3 times the straight line.
+  `modes=SUBWAY` answers with the metro instead, which the railway leaves
+  out: each route's own lines, with its `routeId`, `routeShortName` and
+  `routeColor`. A route's longest pattern is one line, whichever direction
+  it runs; its other patterns add only the stretches it doesn't run, so a
+  train turning short adds none and one to a depot a line of its own. Any
+  other mode is a 400: a railway's routes are too many to draw apart, and
+  nothing asks for them.
 - `/api/v6/trip`'s leg carries `vehicles`, every vehicle on the trip with
   a fresh position, the one standing for it first and also as `vehicle`
   (of an in-seat pair's legs, each vehicle is on the leg of the trip it
