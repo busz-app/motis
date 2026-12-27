@@ -47,8 +47,6 @@ struct patterns {
            nigiri::shapes_storage const*,
            config const&);
 
-  pattern const* find(std::string_view id) const;
-
   // A route's patterns: by direction, then most trips first.
   std::vector<std::uint32_t> const* of_route(nigiri::source_idx_t,
                                              nigiri::route_id_idx_t) const;
@@ -58,7 +56,6 @@ struct patterns {
 
   headsigns headsigns_;
   std::vector<pattern> patterns_;
-  hash_map<std::string, std::uint32_t> by_id_;
   hash_map<std::uint64_t, std::vector<std::uint32_t>> by_route_;
   hash_map<nigiri::trip_idx_t, std::uint32_t> by_trip_;
 };

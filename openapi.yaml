@@ -3975,45 +3975,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /api/busz/routes:
-    get:
-      tags:
-        - busz
-      summary: Every route that runs a trip
-      description: |
-        Every route of every dataset with a trip in the timetable. Changes
-        only with an import.
-      operationId: buszRoutes
-      parameters:
-        - name: agency
-          in: query
-          required: false
-          description: Optional. Only this agency's routes (GTFS `agency_id`).
-          schema:
-            type: string
-
-        - name: language
-          in: query
-          required: false
-          description: |
-            language tags as used in OpenStreetMap / GTFS
-            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
-          schema:
-            type: array
-            items:
-              type: string
-          explode: false
-
-      responses:
-        '200':
-          description: The routes
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/BuszRoute'
-
   /api/busz/route:
     get:
       tags:
@@ -4051,63 +4012,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuszRouteDetails'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /api/busz/pattern-timetable:
-    get:
-      tags:
-        - busz
-      summary: A pattern's trips on one service date
-      description: |
-        Every trip of a pattern on a service date, by first departure, each
-        with its time at every stop of the pattern: departures, and the
-        arrival at the last stop. Realtime where there is any.
-      operationId: buszPatternTimetable
-      parameters:
-        - name: id
-          in: query
-          required: true
-          description: The pattern's id, from `/api/busz/route`.
-          schema:
-            type: string
-
-        - name: date
-          in: query
-          required: true
-          description: The service date, `YYYY-MM-DD`.
-          schema:
-            type: string
-
-        - name: language
-          in: query
-          required: false
-          description: |
-            language tags as used in OpenStreetMap / GTFS
-            (usually BCP-47 / ISO 639-1, or ISO 639-2 if there's no ISO 639-1)
-          schema:
-            type: array
-            items:
-              type: string
-          explode: false
-
-      responses:
-        '200':
-          description: The pattern's trips on the date
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BuszPatternTimetable'
-        '400':
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         '404':
           description: Not Found
           content:
@@ -4410,20 +4314,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuszSearch'
-
-  /api/busz/client:
-    get:
-      tags:
-        - busz
-      summary: The oldest app version still served
-      operationId: buszClient
-      responses:
-        '200':
-          description: The version
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BuszClient'
 
   /api/busz/alerts:
     get:
@@ -6221,63 +6111,6 @@ components:
         polyline:
           $ref: '#/components/schemas/EncodedPolyline'
 
-    BuszTimetableTime:
-      type: object
-      required:
-        - scheduledTime
-      properties:
-        scheduledTime:
-          type: string
-          format: date-time
-        time:
-          type: string
-          format: date-time
-          description: The realtime prediction, while the trip has one.
-        cancelled:
-          type: boolean
-          description: The stop is skipped; only with realtime.
-
-    BuszTimetableTrip:
-      type: object
-      required:
-        - tripId
-        - realTime
-        - cancelled
-        - times
-      properties:
-        tripId:
-          type: string
-        realTime:
-          type: boolean
-        cancelled:
-          type: boolean
-        times:
-          type: array
-          description: One per stop of the pattern.
-          items:
-            $ref: '#/components/schemas/BuszTimetableTime'
-
-    BuszPatternTimetable:
-      type: object
-      required:
-        - patternId
-        - date
-        - stops
-        - trips
-      properties:
-        patternId:
-          type: string
-        date:
-          type: string
-        stops:
-          type: array
-          items:
-            $ref: '#/components/schemas/Place'
-        trips:
-          type: array
-          items:
-            $ref: '#/components/schemas/BuszTimetableTrip'
-
     BuszStopRef:
       type: object
       required:
@@ -6651,15 +6484,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Match'
-
-    BuszClient:
-      type: object
-      required:
-        - minimumVersion
-      properties:
-        minimumVersion:
-          description: The oldest app version still served, `MAJOR.MINOR.PATCH`.
-          type: string
 
     BuszAlert:
       type: object

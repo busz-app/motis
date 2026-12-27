@@ -155,14 +155,11 @@ struct motis_instance {
 
     // busz: our own paths.
     GET<busz::ep::vehicles>("/api/busz/vehicles", d);
-    GET<busz::ep::routes>("/api/busz/routes", d);
     GET<busz::ep::route>("/api/busz/route", d);
-    GET<busz::ep::pattern_timetable>("/api/busz/pattern-timetable", d);
     GET<busz::ep::group_timetable>("/api/busz/group-timetable", d);
     GET<busz::ep::nearby_stops>("/api/busz/nearby/stops", d);
     GET<busz::ep::nearby_lines>("/api/busz/nearby/lines", d);
     GET<busz::ep::search>("/api/busz/search", d);
-    GET<busz::ep::client>("/api/busz/client", d);
     GET<busz::ep::alerts>("/api/busz/alerts", d);
     GET<busz::ep::rail_network>("/api/busz/rail-network", d);
 

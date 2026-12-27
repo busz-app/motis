@@ -83,7 +83,6 @@ TEST(busz, search) {
   std::filesystem::remove_all("test/data_busz_search", ec);
 
   auto c = config{
-      .server_ = config::server{.busz_min_client_version_ = "1.4.0"},
       .timetable_ = config::timetable{.first_day_ = "2026-12-16",
                                       .num_days_ = 3,
                                       .datasets_ = {{"hu", {.path_ = kGTFS}}}},
@@ -134,7 +133,4 @@ TEST(busz, search) {
                   .trains_.empty());
   EXPECT_TRUE(search("/api/busz/search?text=803&time=2026-12-17T17:00:00Z")
                   .trains_.empty());
-
-  auto const client = utl::init_from<busz::ep::client>(d).value();
-  EXPECT_EQ("1.4.0", client("/api/busz/client").minimumVersion_);
 }

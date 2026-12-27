@@ -126,29 +126,18 @@ TEST(busz, routes) {
                     .total_entities_success_);
 
   {
-    auto const routes = utl::init_from<busz::ep::routes>(d).value();
-    auto const all = routes("/api/busz/routes");
-    ASSERT_EQ(2U, all.size());
-
-    auto const tuke = routes("/api/busz/routes?agency=TUKE");
-    ASSERT_EQ(1U, tuke.size());
-    auto const& r = tuke.front();
-    EXPECT_EQ("tuke_R2", r.id_);
-    EXPECT_EQ("2", r.shortName_);
-    EXPECT_EQ("Uránváros - Főpályaudvar", r.longName_);
-    EXPECT_EQ(api::ModeEnum::BUS, r.mode_);
-    EXPECT_EQ(3, r.routeType_);
-    EXPECT_EQ("0055a5", r.color_);
-    EXPECT_EQ("TUKE", r.agencyId_);
-    EXPECT_EQ("Tüke Busz", r.agencyName_);
-  }
-
-  {
     // The legacy server's ids, with the dataset's tag in front; direction
     // 0 first, the busiest first.
     auto const route = utl::init_from<busz::ep::route>(d).value();
     auto const res = route("/api/busz/route?id=tuke_R2");
     EXPECT_EQ("tuke_R2", res.route_.id_);
+    EXPECT_EQ("2", res.route_.shortName_);
+    EXPECT_EQ("Uránváros - Főpályaudvar", res.route_.longName_);
+    EXPECT_EQ(api::ModeEnum::BUS, res.route_.mode_);
+    EXPECT_EQ(3, res.route_.routeType_);
+    EXPECT_EQ("0055a5", res.route_.color_);
+    EXPECT_EQ("TUKE", res.route_.agencyId_);
+    EXPECT_EQ("Tüke Busz", res.route_.agencyName_);
     ASSERT_EQ(3U, res.patterns_.size());
 
     auto const& main = res.patterns_[0];
@@ -172,37 +161,6 @@ TEST(busz, routes) {
 
     EXPECT_ANY_THROW(route("/api/busz/route?id=tuke_R9"));
     EXPECT_ANY_THROW(route("/api/busz/route?id=nope"));
-  }
-
-  {
-    auto const timetable =
-        utl::init_from<busz::ep::pattern_timetable>(d).value();
-    auto const res = timetable(
-        "/api/busz/pattern-timetable?id=tuke_R2-726abf1d&date=2026-12-17");
-    EXPECT_EQ("2026-12-17", res.date_);
-    ASSERT_EQ(3U, res.stops_.size());
-    ASSERT_EQ(2U, res.trips_.size());
-
-    auto const& t1 = res.trips_[0];
-    EXPECT_EQ("20261217_10:00_tuke_T1", t1.tripId_);
-    EXPECT_TRUE(t1.realTime_);
-    EXPECT_FALSE(t1.cancelled_);
-    ASSERT_EQ(3U, t1.times_.size());
-    EXPECT_EQ(at(10, 0), t1.times_[0].scheduledTime_.time_);
-    EXPECT_EQ(at(10, 15), t1.times_[2].scheduledTime_.time_);
-    ASSERT_TRUE(t1.times_[0].time_.has_value());
-    EXPECT_EQ(at(10, 3), t1.times_[0].time_->time_);
-
-    auto const& t2 = res.trips_[1];
-    EXPECT_EQ("20261217_11:00_tuke_T2", t2.tripId_);
-    EXPECT_FALSE(t2.realTime_);
-    EXPECT_FALSE(t2.times_[0].time_.has_value());
-
-    EXPECT_TRUE(timetable("/api/busz/pattern-timetable"
-                          "?id=tuke_R2-726abf1d&date=2026-12-18")
-                    .trips_.empty());
-    EXPECT_ANY_THROW(timetable(
-        "/api/busz/pattern-timetable?id=tuke_R2-726abf1d&date=17.12.2026"));
   }
 
   {

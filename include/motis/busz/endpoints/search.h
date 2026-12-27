@@ -38,12 +38,4 @@ struct search {
   busz::train_numbers const& busz_trains_;
 };
 
-// GET /api/busz/client: the oldest app version still served, so a later
-// break can ask riders to update rather than fail.
-struct client {
-  api::BuszClient operator()(boost::urls::url_view const&) const;
-
-  config const& config_;
-};
-
 }  // namespace motis::busz::ep

@@ -183,29 +183,6 @@ api::BuszRoute route_summary(n::timetable const& tt,
   return to_api(tt, tags, src, r, lang);
 }
 
-api::buszRoutes_response routes::operator()(
-    boost::urls::url_view const& url) const {
-  auto const query = api::buszRoutes_params{url.params()};
-
-  auto res = api::buszRoutes_response{};
-  for (auto src = n::source_idx_t{0U}; src != tt_.route_ids_.size(); ++src) {
-    auto const& routes = tt_.route_ids_[src];
-    for (auto r = n::route_id_idx_t{0U}; r != routes.route_id_trips_.size();
-         ++r) {
-      if (patterns_.of_route(src, r) == nullptr) {
-        continue;  // runs nothing
-      }
-      if (query.agency_.has_value() &&
-          tt_.strings_.try_get(tt_.providers_[routes.route_id_provider_[r]].id_)
-                  .value_or("") != *query.agency_) {
-        continue;
-      }
-      res.emplace_back(to_api(tt_, tags_, src, r, query.language_));
-    }
-  }
-  return res;
-}
-
 api::BuszRouteDetails route::operator()(
     boost::urls::url_view const& url) const {
   auto const query = api::buszRoute_params{url.params()};
@@ -287,67 +264,6 @@ api::BuszRouteDetails route::operator()(
     }
     res.groups_.emplace_back(std::move(out));
   }
-  return res;
-}
-
-api::BuszPatternTimetable pattern_timetable::operator()(
-    boost::urls::url_view const& url) const {
-  auto const query = api::buszPatternTimetable_params{url.params()};
-  auto const* p = patterns_.find(query.id_);
-  utl::verify<net::not_found_exception>(p != nullptr, "no pattern {}",
-                                        query.id_);
-
-  auto const parsed = parse_day(query.date_);
-  utl::verify<net::bad_request_exception>(
-      parsed.has_value(), "date not YYYY-MM-DD: {}", query.date_);
-  auto const day = *parsed;
-
-  auto const rt = std::atomic_load(&rt_);
-  auto const rtt = rt == nullptr ? nullptr : rt->rtt_.get();
-
-  auto res = api::BuszPatternTimetable{};
-  res.patternId_ = p->id_;
-  res.date_ = query.date_;
-  for (auto const l : p->stops_) {
-    res.stops_.emplace_back(to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
-                                     query.language_, tt_location{l}));
-  }
-
-  for (auto const trip : p->trips_) {
-    n::rt::resolve_trip(
-        day, tt_, trip, day, std::nullopt,
-        [&](n::rt::run const& r, n::trip_idx_t) {
-          auto const fr = n::rt::frun{tt_, rtt, r};
-          auto const n_stops = static_cast<n::stop_idx_t>(r.stop_range_.size());
-
-          auto out = api::BuszTimetableTrip{};
-          out.tripId_ = tags_.id(tt_, fr[0], n::event_type::kDep);
-          out.realTime_ = fr.is_rt();
-          out.cancelled_ = fr.is_cancelled();
-          for (auto i = n::stop_idx_t{0U}; i != n_stops; ++i) {
-            auto const s = fr[i];
-            auto const ev =
-                i + 1U == n_stops ? n::event_type::kArr : n::event_type::kDep;
-            auto time = api::BuszTimetableTime{};
-            time.scheduledTime_ = s.scheduled_time(ev);
-            if (fr.is_rt()) {
-              time.time_ = s.time(ev);
-              time.cancelled_ = s.is_cancelled();
-            }
-            out.times_.emplace_back(std::move(time));
-          }
-          res.trips_.emplace_back(std::move(out));
-          return utl::continue_t::kBreak;
-        });
-  }
-  auto const first = [](api::BuszTimetableTrip const& t) {
-    return t.times_.empty() ? std::chrono::sys_seconds{}
-                            : t.times_.front().scheduledTime_.time_;
-  };
-  std::ranges::stable_sort(res.trips_, [&](api::BuszTimetableTrip const& a,
-                                           api::BuszTimetableTrip const& b) {
-    return first(a) < first(b);
-  });
   return res;
 }
 

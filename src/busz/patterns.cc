@@ -78,6 +78,7 @@ patterns::patterns(n::timetable const& tt,
            tt.trip_direction_id_.test(t);
   };
 
+  auto ids = hash_set<std::string>{};
   for (auto src = n::source_idx_t{0U}; src != tt.route_ids_.size(); ++src) {
     auto const& routes = tt.route_ids_[src];
     for (auto r = n::route_id_idx_t{0U}; r != routes.route_id_trips_.size();
@@ -150,13 +151,13 @@ patterns::patterns(n::timetable const& tt,
         }
 
         auto id = fmt::format("{}-{:x}", route_id, stops_hash(tt, stops));
-        for (auto i = 2U; by_id_.contains(id); ++i) {
+        for (auto i = 2U; ids.contains(id); ++i) {
           id = fmt::format("{}-{:x}-{}", route_id, stops_hash(tt, stops), i);
         }
         p.id_ = id;
 
         auto const idx = static_cast<std::uint32_t>(patterns_.size());
-        by_id_.emplace(std::move(id), idx);
+        ids.emplace(std::move(id));
         for (auto const t : p.trips_) {
           by_trip_.emplace(t, idx);
         }
@@ -179,11 +180,6 @@ patterns::patterns(n::timetable const& tt,
       by_route_.emplace(route_key(src, r), std::move(route_patterns));
     }
   }
-}
-
-pattern const* patterns::find(std::string_view const id) const {
-  auto const it = by_id_.find(std::string{id});
-  return it == end(by_id_) ? nullptr : &patterns_[it->second];
 }
 
 std::vector<std::uint32_t> const* patterns::of_route(

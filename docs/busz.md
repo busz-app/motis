@@ -86,8 +86,6 @@ timetable:
   of the road it serves, in degrees clockwise from north. Every `Place` of
   a stop carries it as `bearing`, absent where the feed has none: 0 is
   north, not unknown.
-- **Minimum app version.** `server.busz_min_client_version` is what
-  `/api/busz/client` answers (`0.0.0` when unset).
 
 ## API
 
@@ -130,9 +128,6 @@ timetable:
   several vehicles is drawn from the one standing for it. The stretch
   is the one whose shape passes nearest the fix (within 30 m of nearest),
   of those the closest in time; by time alone off the shape (150 m).
-- `GET /api/busz/routes[?agency=]` lists every route that runs a trip,
-  with its names, mode, GTFS `route_type`, colours and agency; only one
-  agency's with `agency` (its `agency_id`).
 - `GET /api/busz/route?id=` is a route and its patterns: each distinct
   ordered stop list its trips run, with its `direction_id`, headsign and
   trip count (what most of its trips have), stops and shape. Patterns come
@@ -141,9 +136,6 @@ timetable:
   stops alone; it is the legacy server's variant id with the dataset's tag
   in front. Patterns are built when the timetable is loaded (all four
   datasets: 31,211 in 0.14 s).
-- `GET /api/busz/pattern-timetable?id=&date=` is a pattern's trips on one
-  service date (`YYYY-MM-DD`), by first departure, each with its time at
-  every stop (departures, and the arrival at the last) and its realtime.
 - `/api/v6/stoptimes` takes `routeId`: only that route's departures or
   arrivals. With a whole day's `window`, a route's timetable at a stop.
 - `/api/busz/route` also lays the route out, as a timetable book does:
@@ -180,7 +172,6 @@ timetable:
   exact number first and the nearest first; trains by number (`IC 803`,
   `803`), from MÁV's `trip_short_name`, not yet arrived and leaving within
   a day; and `geocode`'s matches at `placeBias` 10, left out if it fails.
-- `GET /api/busz/client` is the oldest app version still served.
 - `GET /api/busz/alerts[?near=&radius=&agency=&language=]` is every alert
   that names a route, a stop or an agency, newest first, in force or ended
   less than 30 days ago, each with the agencies, routes and stops it is

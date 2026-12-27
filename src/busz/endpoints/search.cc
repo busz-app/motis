@@ -290,13 +290,4 @@ api::BuszSearch search::operator()(boost::urls::url_view const& url) const {
   return res;
 }
 
-api::BuszClient client::operator()(boost::urls::url_view const&) const {
-  auto res = api::BuszClient{};
-  res.minimumVersion_ =
-      config_.server_.has_value()
-          ? config_.server_->busz_min_client_version_.value_or("0.0.0")
-          : "0.0.0";
-  return res;
-}
-
 }  // namespace motis::busz::ep
