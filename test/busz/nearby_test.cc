@@ -272,5 +272,7 @@ TEST(busz, nearby) {
     ASSERT_EQ(2U, near_v.size());
     EXPECT_EQ(api::PickupDropoffTypeEnum::NOT_ALLOWED,
               near_v[0].place_.pickupType_);
+    EXPECT_EQ((std::vector<api::ModeEnum>{api::ModeEnum::BUS}),
+              near_v[0].place_.modes_);
   }
 }

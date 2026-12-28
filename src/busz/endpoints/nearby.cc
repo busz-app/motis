@@ -142,6 +142,15 @@ api::buszNearbyStops_response nearby_stops::operator()(
     auto stop = api::BuszNearbyStop{};
     stop.place_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
                            tt_location{x.l_});
+    // What calls at this stop, as the map's stops have it, not at any stop of
+    // its station: a bus bay over a metro station is no metro platform.
+    auto mask = n::routing::clasz_mask_t{0};
+    for (auto const r : tt_.location_routes_[x.l_]) {
+      mask |= n::routing::to_mask(tt_.route_clasz_[r]);
+    }
+    if (mask != 0U) {
+      stop.place_.modes_ = to_modes(mask, 5);
+    }
     if (!can_board(tt_, x.l_)) {
       stop.place_.pickupType_ = api::PickupDropoffTypeEnum::NOT_ALLOWED;
     }

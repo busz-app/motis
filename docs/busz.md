@@ -161,7 +161,8 @@ timetable:
   within the radius (500 m by default, 1 km at most) that anything calls
   at, nearest first, each with its next `n` stop times as `stoptimes`
   lists them with `both`. Its `place` has `pickupType` as with
-  `withRoutes` above.
+  `withRoutes` above, and in `modes` what calls at the stop itself, not
+  anywhere in its station.
 - `GET /api/busz/nearby/lines?center=[&radius=&n=&window=&time=]` is every
   line and headsign boarding within the radius, each at the nearest stop
   it boards at with its next `n` departures there (0: all to the end of
