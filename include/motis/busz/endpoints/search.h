@@ -11,12 +11,12 @@
 
 namespace motis::busz {
 struct patterns;
-struct train_numbers;
+struct trip_numbers;
 }  // namespace motis::busz
 
 namespace motis::busz::ep {
 
-// GET /api/busz/search: routes, trains by number, and the geocoder's stops
+// GET /api/busz/search: routes, trips by number, and the geocoder's stops
 // and places in one answer, for one round trip on a slow phone. The app
 // ranks them.
 struct search {
@@ -35,7 +35,7 @@ struct search {
   tag_lookup const& tags_;
   std::shared_ptr<rt> const& rt_;
   busz::patterns const& busz_patterns_;
-  busz::train_numbers const& busz_trains_;
+  busz::trip_numbers const& busz_trips_;
 };
 
 }  // namespace motis::busz::ep

@@ -43,7 +43,9 @@ namespace {
 
 constexpr auto kApiVersion = 6U;
 constexpr auto kMaxRoutes = std::size_t{15U};
-constexpr auto kMaxTrains = std::size_t{10U};
+constexpr auto kMaxTrips = std::size_t{10U};
+// What is further from the map's centre is another town's, in metres.
+constexpr auto kNearby = 50'000.0;
 
 bool all_digits(std::string_view const s) {
   return !s.empty() && std::ranges::all_of(s, [](char const c) {
@@ -64,25 +66,33 @@ bool less_line(std::string_view a, std::string_view b) {
   return na.has_value() && nb.has_value() ? *na < *nb : a < b;
 }
 
-// "IC 803", "ic803", "803": the category letters, if any, and the number.
-std::optional<std::pair<std::string, std::uint32_t>> train_query(
-    std::string const& folded) {
-  auto s = std::string{};
-  for (auto const c : folded) {
-    if (c != ' ') {
-      s.push_back(c);
-    }
+struct trip_query {
+  std::string category_;  // "ic", or empty
+  std::vector<n::trip_idx_t> const* trips_;
+};
+
+// A trip's number as it is ("803", "1135/37"), or after a train's category
+// ("IC 803", "ic803").
+std::optional<trip_query> find_trips(trip_numbers const& numbers,
+                                     std::string_view const folded) {
+  auto const s = without_spaces(folded);
+  if (s.size() < 2U) {
+    return std::nullopt;
+  }
+  if (auto const* trips = numbers.find(s); trips != nullptr) {
+    return trip_query{"", trips};
   }
   auto const digits = s.find_first_of("0123456789");
   if (digits == std::string::npos || s.size() - digits < 2U ||
-      s.size() - digits > 6U || !all_digits(s.substr(digits)) ||
-      !std::ranges::all_of(s.substr(0U, digits),
-                           [](char const c) { return c >= 'a' && c <= 'z'; })) {
+      !std::ranges::all_of(
+          s.substr(0U, digits),
+          [](char const c) { return c >= 'a' && c <= 'z'; })) {
     return std::nullopt;
   }
-  auto number = std::uint32_t{0U};
-  std::from_chars(s.data() + digits, s.data() + s.size(), number);
-  return std::pair{s.substr(0U, digits), number};
+  auto const* trips = numbers.find(std::string_view{s}.substr(digits));
+  return trips == nullptr
+             ? std::nullopt
+             : std::optional{trip_query{s.substr(0U, digits), trips}};
 }
 
 }  // namespace
@@ -160,7 +170,7 @@ api::BuszSearch search::operator()(boost::urls::url_view const& url) const {
       // A long name's words are places, so routes far from the map that
       // serve another town's Széchenyi tér are left out.
       std::erase_if(matches, [](match const& m) {
-        return m.rank_ == 2 && m.distance_ > 50'000.0;
+        return m.rank_ == 2 && m.distance_ > kNearby;
       });
     }
     std::ranges::sort(matches, [](match const& a, match const& b) {
@@ -181,87 +191,93 @@ api::BuszSearch search::operator()(boost::urls::url_view const& url) const {
     }
   }
 
-  // Trains by number: the runs of yesterday, today and tomorrow (in
-  // Hungary) not yet arrived and leaving within a day, the earliest first.
-  if (auto const train = train_query(q); train.has_value()) {
-    auto const* trips = busz_trains_.find(train->second);
-    if (trips != nullptr) {
-      auto const rt = std::atomic_load(&rt_);
-      auto const rtt = rt->rtt_.get();
-      auto const now = n::unixtime_t{std::chrono::duration_cast<n::i32_minutes>(
-          query.time_.value_or(openapi::now())->time_since_epoch())};
-      auto const today = date::sys_days{
-          std::chrono::floor<date::days>(
-              date::locate_zone("Europe/Budapest")->to_local(now))
-              .time_since_epoch()};
-      auto found = std::vector<std::pair<n::unixtime_t, api::BuszTrain>>{};
-      for (auto const trip : *trips) {
-        for (auto const day :
-             {today - date::days{1}, today, today + date::days{1}}) {
-          n::rt::resolve_trip(
-              day, tt_, trip, day, std::nullopt,
-              [&](n::rt::run const& r, n::trip_idx_t) {
-                auto const fr = n::rt::frun{tt_, rtt, r};
-                auto const first = fr[0];
-                auto const last =
-                    fr[static_cast<n::stop_idx_t>(r.stop_range_.size() - 1U)];
-                auto const dep = first.time(n::event_type::kDep);
-                if (last.time(n::event_type::kArr) < now ||
-                    dep > now + std::chrono::hours{24}) {
-                  return utl::continue_t::kBreak;
-                }
-                // The category asked for: IC, or the name's own words.
-                auto const name = std::string{
-                    first.trip_short_name(n::event_type::kDep, lang)};
-                auto const category =
-                    fold(first.route_short_name(n::event_type::kDep, lang));
-                auto words = std::string{};
-                for (auto const c : fold(name)) {
-                  if (c != ' ') {
-                    words.push_back(c);
-                  }
-                }
-                if (!category.starts_with(train->first) &&
-                    words.find(train->first) == std::string::npos) {
-                  return utl::continue_t::kBreak;
-                }
-
-                auto out = api::BuszTrain{};
-                out.tripId_ = tags_.id(tt_, first, n::event_type::kDep);
-                out.tripShortName_ = name;
-                out.routeId_ = tags_.route_id(first, n::event_type::kDep);
-                out.routeShortName_ = std::string{
-                    first.route_short_name(n::event_type::kDep, lang)};
-                out.headsign_ =
-                    std::string{first.direction(lang, n::event_type::kDep)};
-                out.mode_ =
-                    to_mode(first.get_clasz(n::event_type::kDep), kApiVersion);
-                out.from_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
-                                     lang, first);
-                out.from_.scheduledDeparture_ =
-                    first.scheduled_time(n::event_type::kDep);
-                out.from_.departure_ = dep;
-                out.to_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
-                                   lang, last);
-                out.to_.scheduledArrival_ =
-                    last.scheduled_time(n::event_type::kArr);
-                out.to_.arrival_ = last.time(n::event_type::kArr);
-                out.realTime_ = fr.is_rt();
-                out.cancelled_ = fr.is_cancelled();
-                found.emplace_back(dep, std::move(out));
+  // Trips by number: the runs of yesterday, today and tomorrow (in Hungary)
+  // not yet arrived and leaving within a day, those calling near the map's
+  // centre first, as many towns have a 1/1, and then the earliest.
+  if (auto const wanted = find_trips(busz_trips_, q); wanted.has_value()) {
+    struct match {
+      bool far_;
+      n::unixtime_t departure_;
+      api::BuszTrip trip_;
+    };
+    auto const rt = std::atomic_load(&rt_);
+    auto const rtt = rt->rtt_.get();
+    auto const now = n::unixtime_t{std::chrono::duration_cast<n::i32_minutes>(
+        query.time_.value_or(openapi::now())->time_since_epoch())};
+    auto const today =
+        date::sys_days{std::chrono::floor<date::days>(
+                           date::locate_zone("Europe/Budapest")->to_local(now))
+                           .time_since_epoch()};
+    auto found = std::vector<match>{};
+    for (auto const trip : *wanted->trips_) {
+      for (auto const day :
+           {today - date::days{1}, today, today + date::days{1}}) {
+        n::rt::resolve_trip(
+            day, tt_, trip, day, std::nullopt,
+            [&](n::rt::run const& r, n::trip_idx_t) {
+              auto const fr = n::rt::frun{tt_, rtt, r};
+              auto const first = fr[0];
+              auto const last =
+                  fr[static_cast<n::stop_idx_t>(r.stop_range_.size() - 1U)];
+              auto const dep = first.time(n::event_type::kDep);
+              if (last.time(n::event_type::kArr) < now ||
+                  dep > now + std::chrono::hours{24}) {
                 return utl::continue_t::kBreak;
-              });
-        }
+              }
+              // The category asked for: IC, or the name's own words.
+              auto const name =
+                  std::string{first.trip_short_name(n::event_type::kDep, lang)};
+              auto const category =
+                  fold(first.route_short_name(n::event_type::kDep, lang));
+              if (!category.starts_with(wanted->category_) &&
+                  without_spaces(fold(name)).find(wanted->category_) ==
+                      std::string::npos) {
+                return utl::continue_t::kBreak;
+              }
+
+              auto const far =
+                  place.has_value() &&
+                  std::none_of(
+                      begin(fr), end(fr), [&](n::rt::run_stop const& s) {
+                        return geo::distance(place->pos_, s.pos()) <= kNearby;
+                      });
+              auto const color = first.get_route_color(n::event_type::kDep);
+
+              auto out = api::BuszTrip{};
+              out.tripId_ = tags_.id(tt_, first, n::event_type::kDep);
+              out.tripShortName_ = name;
+              out.routeId_ = tags_.route_id(first, n::event_type::kDep);
+              out.routeShortName_ = std::string{
+                  first.route_short_name(n::event_type::kDep, lang)};
+              out.routeColor_ = n::to_str(color.color_);
+              out.routeTextColor_ = n::to_str(color.text_color_);
+              out.headsign_ =
+                  std::string{first.direction(lang, n::event_type::kDep)};
+              out.mode_ =
+                  to_mode(first.get_clasz(n::event_type::kDep), kApiVersion);
+              out.from_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
+                                   lang, first);
+              out.from_.scheduledDeparture_ =
+                  first.scheduled_time(n::event_type::kDep);
+              out.from_.departure_ = dep;
+              out.to_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
+                                 lang, last);
+              out.to_.scheduledArrival_ =
+                  last.scheduled_time(n::event_type::kArr);
+              out.to_.arrival_ = last.time(n::event_type::kArr);
+              out.realTime_ = fr.is_rt();
+              out.cancelled_ = fr.is_cancelled();
+              found.push_back({far, dep, std::move(out)});
+              return utl::continue_t::kBreak;
+            });
       }
-      std::ranges::stable_sort(found, [](auto const& a, auto const& b) {
-        return a.first < b.first;
-      });
-      for (auto& [_, t] : found) {
-        if (res.trains_.size() == kMaxTrains) {
-          break;
-        }
-        res.trains_.emplace_back(std::move(t));
-      }
+    }
+    std::ranges::stable_sort(found, [](match const& a, match const& b) {
+      return std::tie(a.far_, a.departure_) < std::tie(b.far_, b.departure_);
+    });
+    found.resize(std::min(found.size(), kMaxTrips));
+    for (auto& m : found) {
+      res.trips_.emplace_back(std::move(m.trip_));
     }
   }
 

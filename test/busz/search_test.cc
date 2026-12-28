@@ -16,14 +16,16 @@ using namespace motis;
 
 namespace {
 
-// Two 4s, Pécs's and Budapest's, a 40 and a 3 to Kertváros in Pécs, and IC
-// 803 from Pécs to Budapest.
+// Two 4s, Pécs's and Budapest's, a 40 and a 3 to Kertváros in Pécs, IC 803
+// from Pécs to Budapest, and Volánbusz's 1135/37 the same way and a 1/1 in
+// each town, Budapest's the earlier.
 constexpr auto const kGTFS = R"(
 # agency.txt
 agency_id,agency_name,agency_url,agency_timezone
 TUKE,Tüke Busz,https://tukebusz.hu,Europe/Budapest
 BKK,BKK,https://bkk.hu,Europe/Budapest
 MAV,MÁV,https://mav.hu,Europe/Budapest
+VOLAN,Volánbusz,https://volanbusz.hu,Europe/Budapest
 
 # stops.txt
 stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
@@ -41,6 +43,9 @@ T40,TUKE,40,Főpályaudvar - Malomvölgyi út,3
 T3,TUKE,3,Kertváros - Árkád,3
 B4,BKK,4,,0
 IC,MAV,IC,Pécs - Budapest,102
+V1135,VOLAN,1135,Budapest - Pécs,200
+VP,VOLAN,1,,3
+VB,VOLAN,1,,3
 
 # trips.txt
 route_id,service_id,trip_id,trip_headsign,trip_short_name
@@ -49,6 +54,9 @@ T40,S,X40,Malomvölgyi út,
 T3,S,X3,Árkád,
 B4,S,Y4,Astoria,
 IC,S,Z803,Budapest-Déli,803 MECSEK InterCity
+V1135,S,V37,Budapest,1135/37
+VP,S,VP1,Kertváros,1/1
+VB,S,VB1,Astoria,1/1
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -62,6 +70,12 @@ Y4,10:00:00,10:00:00,B1,1
 Y4,10:05:00,10:05:00,B2,2
 Z803,14:12:00,14:12:00,PV,1
 Z803,17:05:00,17:05:00,BV,2
+V37,15:00:00,15:00:00,P1,1
+V37,18:30:00,18:30:00,B1,2
+VP1,12:00:00,12:00:00,P1,1
+VP1,12:10:00,12:10:00,P2,2
+VB1,11:00:00,11:00:00,B1,1
+VB1,11:10:00,11:10:00,B2,2
 
 # calendar_dates.txt
 service_id,date,exception_type
@@ -116,8 +130,8 @@ TEST(busz, search) {
   {
     auto const res =
         search(std::string{"/api/busz/search?text=ic%20803"} + kBudapest);
-    ASSERT_EQ(1U, res.trains_.size());
-    auto const& t = res.trains_[0];
+    ASSERT_EQ(1U, res.trips_.size());
+    auto const& t = res.trips_[0];
     EXPECT_EQ("20261217_14:12_hu_Z803", t.tripId_);
     EXPECT_EQ("803 MECSEK InterCity", t.tripShortName_);
     EXPECT_EQ("IC", t.routeShortName_);
@@ -127,10 +141,38 @@ TEST(busz, search) {
   }
   EXPECT_EQ(
       1U,
-      search(std::string{"/api/busz/search?text=803"} + kPecs).trains_.size());
+      search(std::string{"/api/busz/search?text=803"} + kPecs).trips_.size());
   // Another category's number, and a train already arrived.
   EXPECT_TRUE(search(std::string{"/api/busz/search?text=Sz803"} + kPecs)
-                  .trains_.empty());
+                  .trips_.empty());
   EXPECT_TRUE(search("/api/busz/search?text=803&time=2026-12-17T17:00:00Z")
-                  .trains_.empty());
+                  .trips_.empty());
+
+  // A bus by its whole number, not by the start of one.
+  {
+    auto const res =
+        search(std::string{"/api/busz/search?text=1135/37"} + kPecs);
+    ASSERT_EQ(1U, res.trips_.size());
+    auto const& t = res.trips_[0];
+    EXPECT_EQ("20261217_15:00_hu_V37", t.tripId_);
+    EXPECT_EQ("1135/37", t.tripShortName_);
+    EXPECT_EQ("1135", t.routeShortName_);
+  }
+  EXPECT_TRUE(search(std::string{"/api/busz/search?text=1135/3"} + kPecs)
+                  .trips_.empty());
+
+  // Of the buses with one number, those near the map first.
+  auto const trips = [&](std::string const& q) {
+    auto out = std::vector<std::string>{};
+    for (auto const& t : search("/api/busz/search?text=" + q).trips_) {
+      out.push_back(t.tripId_);
+    }
+    return out;
+  };
+  EXPECT_EQ((std::vector<std::string>{"20261217_12:00_hu_VP1",
+                                      "20261217_11:00_hu_VB1"}),
+            trips(std::string{"1/1"} + kPecs));
+  EXPECT_EQ((std::vector<std::string>{"20261217_11:00_hu_VB1",
+                                      "20261217_12:00_hu_VP1"}),
+            trips(std::string{"1/1"} + kBudapest));
 }

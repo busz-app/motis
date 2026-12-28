@@ -4262,14 +4262,15 @@ paths:
     get:
       tags:
         - busz
-      summary: Routes, trains and places matching a text, in one answer
+      summary: Routes, trips and places matching a text, in one answer
       description: |
         For one round trip on a slow phone: the routes whose line number is
         or begins with the text, or whose long name holds it (accents
         optional; within 50 km of `place` if given), up to 15, an exact
-        number first and the nearest to `place` first among equals; the trains whose number it is
-        (`IC 803`, `803`), not yet arrived and leaving within a day; and the
-        geocoder's stops and places, biased to `place`. `places` is left
+        number first and the nearest to `place` first among equals; the trips
+        whose number it is, a train's (`IC 803`, `803`) or a bus's
+        (`1135/37`), not yet arrived and leaving within a day, up to 10,
+        those calling within 50 km of `place` first; and the geocoder's stops and places, biased to `place`. `places` is left
         out when the geocoder fails.
       operationId: buszSearch
       parameters:
@@ -4290,7 +4291,7 @@ paths:
         - name: time
           in: query
           required: false
-          description: Optional. When, for the trains; now when unset.
+          description: Optional. When, for the trips; now when unset.
           schema:
             type: string
             format: date-time
@@ -6427,7 +6428,7 @@ components:
           items:
             $ref: '#/components/schemas/BuszLineDeparture'
 
-    BuszTrain:
+    BuszTrip:
       type: object
       required:
         - tripId
@@ -6444,12 +6445,16 @@ components:
         tripId:
           type: string
         tripShortName:
-          description: The train's number and name, `803 MECSEK InterCity`.
+          description: Its number, `1135/37`, and a train's name, `803 MECSEK InterCity`.
           type: string
         routeId:
           type: string
         routeShortName:
-          description: Its category, `IC`.
+          description: Its line, `1135`, or a train's category, `IC`.
+          type: string
+        routeColor:
+          type: string
+        routeTextColor:
           type: string
         headsign:
           type: string
@@ -6470,16 +6475,16 @@ components:
       type: object
       required:
         - routes
-        - trains
+        - trips
       properties:
         routes:
           type: array
           items:
             $ref: '#/components/schemas/BuszRoute'
-        trains:
+        trips:
           type: array
           items:
-            $ref: '#/components/schemas/BuszTrain'
+            $ref: '#/components/schemas/BuszTrip'
         places:
           type: array
           items:

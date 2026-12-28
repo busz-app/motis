@@ -27,14 +27,17 @@ std::vector<api::BuszStopRoute> stop_routes(nigiri::timetable const&,
                                             nigiri::location_idx_t,
                                             nigiri::lang_t const&);
 
-// The trains by number: the leading digits of a rail trip's short name, as
-// MÁV writes them ("37630 személyvonat").
-struct train_numbers {
-  explicit train_numbers(nigiri::timetable const&);
+std::string without_spaces(std::string_view);
 
-  std::vector<nigiri::trip_idx_t> const* find(std::uint32_t number) const;
+// The trips by number: the first word of a trip's short name, folded. MÁV
+// writes a train's number and name there ("37630 személyvonat"), Volánbusz a
+// bus's line and run ("1135/37"), and the other feeds nothing.
+struct trip_numbers {
+  explicit trip_numbers(nigiri::timetable const&);
 
-  nigiri::hash_map<std::uint32_t, std::vector<nigiri::trip_idx_t>> trips_;
+  std::vector<nigiri::trip_idx_t> const* find(std::string_view number) const;
+
+  nigiri::hash_map<std::string, std::vector<nigiri::trip_idx_t>> trips_;
 };
 
 }  // namespace motis::busz

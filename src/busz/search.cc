@@ -1,6 +1,8 @@
 #include "motis/busz/search.h"
 
+#include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -141,10 +143,9 @@ std::vector<api::BuszStopRoute> stop_routes(n::timetable const& tt,
           if (seen.emplace(src, route).second) {
             auto const& ids = tt.route_ids_[src];
             auto const colors = ids.route_id_colors_[route];
-            routes.emplace(
-                std::string{
-                    tt.translate(lang, ids.route_id_short_names_[route])},
-                to_idx(colors.color_), to_idx(colors.text_color_));
+            routes.emplace(std::string{tt.translate(
+                               lang, ids.route_id_short_names_[route])},
+                           to_idx(colors.color_), to_idx(colors.text_color_));
           }
         }
       }
@@ -180,34 +181,31 @@ std::vector<api::BuszStopRoute> stop_routes(n::timetable const& tt,
   return api_routes;
 }
 
-train_numbers::train_numbers(n::timetable const& tt) {
+std::string without_spaces(std::string_view const s) {
+  auto out = std::string{};
+  out.reserve(s.size());
+  std::ranges::copy_if(s, std::back_inserter(out),
+                       [](char const c) { return c != ' '; });
+  return out;
+}
+
+trip_numbers::trip_numbers(n::timetable const& tt) {
   for (auto t = n::trip_idx_t{0U}; t != tt.n_trips(); ++t) {
-    auto const ranges = tt.trip_transport_ranges_[t];
-    if (ranges.empty()) {
+    if (tt.trip_transport_ranges_[t].empty()) {
       continue;
-    }
-    switch (tt.route_clasz_[tt.transport_route_[ranges[0].first]]) {
-      case n::clasz::kHighSpeed:
-      case n::clasz::kLongDistance:
-      case n::clasz::kNight:
-      case n::clasz::kRegional:
-      case n::clasz::kSuburban: break;
-      default: continue;
     }
     auto const name = tt.get_default_translation(tt.trip_short_names_[t]);
-    auto number = std::uint32_t{0U};
-    auto const [end, ec] =
-        std::from_chars(name.data(), name.data() + name.size(), number);
-    if (ec != std::errc{} || end == name.data()) {
+    auto const number = name.substr(0U, name.find(' '));
+    if (number.find_first_of("0123456789") == std::string_view::npos) {
       continue;
     }
-    trips_[number].push_back(t);
+    trips_[fold(number)].push_back(t);
   }
 }
 
-std::vector<n::trip_idx_t> const* train_numbers::find(
-    std::uint32_t const number) const {
-  auto const it = trips_.find(number);
+std::vector<n::trip_idx_t> const* trip_numbers::find(
+    std::string_view const number) const {
+  auto const it = trips_.find(std::string{number});
   return it == end(trips_) ? nullptr : &it->second;
 }
 

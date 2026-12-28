@@ -169,9 +169,10 @@ timetable:
 - `GET /api/busz/search?text=[&place=&time=]` answers a search box in one
   round trip: the routes whose number is or begins with the text, or whose
   long name holds it without its accents (within 50 km of `place`), an
-  exact number first and the nearest first; trains by number (`IC 803`,
-  `803`), from MÁV's `trip_short_name`, not yet arrived and leaving within
-  a day; and `geocode`'s matches at `placeBias` 10, left out if it fails.
+  exact number first and the nearest first; trips by number, a train's
+  (`IC 803`, `803`) or a Volánbusz bus's (`1135/37`), from the first word of
+  `trip_short_name`, not yet arrived and leaving within a day, those near
+  `place` first; and `geocode`'s matches at `placeBias` 10, left out if it fails.
 - `GET /api/busz/alerts[?near=&radius=&agency=&language=]` is every alert
   that names a route, a stop or an agency, newest first, in force or ended
   less than 30 days ago, each with the agencies, routes and stops it is
