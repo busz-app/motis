@@ -119,7 +119,10 @@ timetable:
 - `/api/v6/map/stops` takes `withRoutes`: each stop with the routes calling
   there (`routes`: short name, colour and text colour), numbers first in
   order. Of trips run one after the other as an in-seat transfer, only
-  those that call at the stop count: both where one becomes the other.
+  those that call at the stop count: both where one becomes the other. A
+  stop where nothing can be boarded by the timetable, every trip ending
+  there or only setting down, has `pickupType` `NOT_ALLOWED`; any other has
+  none.
 - `/api/v5/map/trips` draws a run with a fresh fix from it: the stretch the
   vehicle is on starts at the fix, at the fix's time to the second, and
   arrives at the next stop no sooner than the rest of the way allows. The
@@ -157,7 +160,8 @@ timetable:
 - `GET /api/busz/nearby/stops?center=[&radius=&n=&time=]` is every stop
   within the radius (500 m by default, 1 km at most) that anything calls
   at, nearest first, each with its next `n` stop times as `stoptimes`
-  lists them with `both`.
+  lists them with `both`. Its `place` has `pickupType` as with
+  `withRoutes` above.
 - `GET /api/busz/nearby/lines?center=[&radius=&n=&window=&time=]` is every
   line and headsign boarding within the radius, each at the nearest stop
   it boards at with its next `n` departures there (0: all to the end of

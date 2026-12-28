@@ -24,6 +24,7 @@
 #include "nigiri/timetable.h"
 
 #include "motis/adr_extend_tt.h"
+#include "motis/busz/search.h"
 #include "motis/endpoints/stop_times.h"
 #include "motis/journey_to_response.h"
 #include "motis/parse_location.h"
@@ -141,6 +142,9 @@ api::buszNearbyStops_response nearby_stops::operator()(
     auto stop = api::BuszNearbyStop{};
     stop.place_ = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
                            tt_location{x.l_});
+    if (!can_board(tt_, x.l_)) {
+      stop.place_.pickupType_ = api::PickupDropoffTypeEnum::NOT_ALLOWED;
+    }
     stop.distance_ = x.distance_;
     {
       auto events = motis::ep::get_events(

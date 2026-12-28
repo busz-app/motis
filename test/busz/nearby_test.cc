@@ -35,7 +35,8 @@ namespace {
 // P is 45 m from the centre, Q 345 m and Z 3.3 km. The 1 leaves P every
 // 20 minutes for Z, passing Q, and turns once from Q signed otherwise; the
 // 5 leaves Q once, at noon. The 7 only sets down at P: once at its end,
-// once on its way to Q, where it ends.
+// once on its way to Q, where it ends. Past Z, it only sets down at V and
+// ends at W.
 constexpr auto const kGTFS = R"(
 # agency.txt
 agency_id,agency_name,agency_url,agency_timezone
@@ -46,6 +47,8 @@ stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
 P,Petőfi utca,46.0700,18.2000,0,
 Q,Quittner tér,46.0727,18.2000,0,
 Z,Zsolnay,46.1000,18.2000,0,
+V,Vince utca,46.1100,18.2000,0,
+W,Wass utca,46.1130,18.2000,0,
 
 # routes.txt
 route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color
@@ -62,6 +65,7 @@ R1,S,B1,Zalom
 R5,S,C1,Zsolnay
 R7,S,D1,Petőfi utca
 R7,S,E1,Quittner tér
+R7,S,F1,Wass utca
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type
@@ -83,6 +87,9 @@ D1,10:15:00,10:15:00,P,2,0
 E1,09:55:00,09:55:00,Z,1,0
 E1,10:11:00,10:11:00,P,2,1
 E1,10:13:00,10:13:00,Q,3,0
+F1,11:00:00,11:00:00,Z,1,0
+F1,11:05:00,11:05:00,V,2,1
+F1,11:08:00,11:08:00,W,3,0
 
 # calendar_dates.txt
 service_id,date,exception_type
@@ -243,5 +250,27 @@ TEST(busz, nearby) {
     EXPECT_FALSE(map_stops("/api/v6/map/stops?min=46.06,18.19&max=46.08,18.21")
                      .front()
                      .routes_.has_value());
+
+    // Nobody can board where trips only set down or end; the 1 and its turn
+    // both end at Z, but the 7 leaves from it.
+    auto closed = std::vector<std::string>{};
+    for (auto const& s :
+         map_stops("/api/v6/map/stops?min=46.06,18.19&max=46.12,18.21"
+                   "&withRoutes=true")) {
+      if (s.pickupType_ == api::PickupDropoffTypeEnum::NOT_ALLOWED) {
+        closed.push_back(*s.stopId_);
+      } else {
+        EXPECT_FALSE(s.pickupType_.has_value());
+      }
+    }
+    std::ranges::sort(closed);
+    EXPECT_EQ((std::vector<std::string>{"tuke_V", "tuke_W"}), closed);
+
+    auto const near_v = nearby_stops(
+        "/api/busz/nearby/stops?center=46.1100,18.2000"
+        "&time=2026-12-17T08:00:00Z&n=1");
+    ASSERT_EQ(2U, near_v.size());
+    EXPECT_EQ(api::PickupDropoffTypeEnum::NOT_ALLOWED,
+              near_v[0].place_.pickupType_);
   }
 }

@@ -181,6 +181,20 @@ std::vector<api::BuszStopRoute> stop_routes(n::timetable const& tt,
   return api_routes;
 }
 
+bool can_board(n::timetable const& tt, n::location_idx_t const l) {
+  return std::ranges::any_of(tt.location_routes_[l], [&](auto const r) {
+    auto const stops = tt.route_location_seq_[r];
+    // Nothing leaves from a transport's last stop, whatever the feed allows.
+    for (auto i = 0U; i + 1U < stops.size(); ++i) {
+      auto const s = n::stop{stops[i]};
+      if (s.location_idx() == l && s.in_allowed()) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 std::string without_spaces(std::string_view const s) {
   auto out = std::string{};
   out.reserve(s.size());

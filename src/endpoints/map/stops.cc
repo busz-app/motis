@@ -53,6 +53,9 @@ api::stops_response stops::operator()(boost::urls::url_view const& url) const {
       p.modes_ = to_modes(location_clasz_mask, 5);
       if (query.withRoutes_) {  // busz
         p.routes_ = busz::stop_routes(tt_, l, query.language_);
+        if (!busz::can_board(tt_, l)) {
+          p.pickupType_ = api::PickupDropoffTypeEnum::NOT_ALLOWED;
+        }
       }
 
       utl::verify<net::too_many_exception>(res.size() < max_results,

@@ -5081,7 +5081,12 @@ components:
         vertexType:
           $ref: '#/components/schemas/VertexType'
         pickupType:
-          description: Type of pickup. It could be disallowed due to schedule, skipped stops or cancellations.
+          description: |
+            Type of pickup. It could be disallowed due to schedule, skipped stops or cancellations.
+
+            busz: of a stop rather than a call at one, from `/api/v6/map/stops`
+            with `withRoutes` and `/api/busz/nearby/stops`: `NOT_ALLOWED` where
+            no trip can ever be boarded by the timetable, absent otherwise.
           $ref: '#/components/schemas/PickupDropoffType'
         dropoffType:
           description: Type of dropoff. It could be disallowed due to schedule, skipped stops or cancellations.

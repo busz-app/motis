@@ -27,6 +27,11 @@ std::vector<api::BuszStopRoute> stop_routes(nigiri::timetable const&,
                                             nigiri::location_idx_t,
                                             nigiri::lang_t const&);
 
+// Whether a rider can ever board at a stop by the timetable: not at one
+// where every trip ends or only sets down, as at a metro terminus's arrival
+// platform.
+bool can_board(nigiri::timetable const&, nigiri::location_idx_t);
+
 std::string without_spaces(std::string_view);
 
 // The trips by number: the first word of a trip's short name, folded. MÁV
