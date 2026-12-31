@@ -103,7 +103,10 @@ timetable:
   straight where it doesn't, joined into the longest lines that meet no
   other at a station between. A leg some other train runs with stations
   between (an express past a halt) is left out, as that train draws it,
-  unless its way round is over 1.3 times the straight line.
+  unless its way round is over 1.3 times the straight line. The routes of a
+  feed whose only trains are suburban ones, BKK's HÉV, share no track with a
+  railway: they come route by route as the metro does (below), with their
+  `routeId`, `routeShortName` and `routeColor`, which no other line has.
   `modes=SUBWAY` answers with the metro instead, which the railway leaves
   out: each route's own lines, with its `routeId`, `routeShortName` and
   `routeColor`. A route's longest pattern is one line, whichever direction

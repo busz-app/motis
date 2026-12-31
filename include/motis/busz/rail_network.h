@@ -24,6 +24,12 @@ struct patterns;
 //
 // The metro is kept apart, by route: each route's longest pattern as one
 // line, then what its other patterns run besides (a branch, a depot run).
+//
+// The routes of a feed whose only trains are suburban ones (BKK's HÉV) have
+// tracks no railway shares, and are kept by route as the metro is, among the
+// railway's lines: they are the ones with a name. A suburban line of a
+// railway's feed (MÁV's tram-train) shares its tracks, and is joined in with
+// the rest.
 struct rail_network {
   rail_network(nigiri::timetable const&,
                tag_lookup const&,

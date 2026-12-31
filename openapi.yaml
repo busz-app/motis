@@ -3943,6 +3943,10 @@ paths:
         left out, as that train's legs draw it. Trains are MOTIS's `RAIL`
         but the metro. Changes only with an import.
 
+        The routes of a feed whose only trains are suburban ones have tracks
+        of their own, and come as the metro's do: the lines of each route
+        apart, with its id, name and colour. The other lines name no route.
+
         With `modes=SUBWAY`, the metro instead: the lines of each route
         apart, with its id, name and colour. Two routes sharing a stretch
         both draw it, both directions of one draw it once.
@@ -4970,7 +4974,8 @@ components:
     BuszRailLine:
       description: |
         busz: a line of the rail network, encoded as `EncodedPolyline` is.
-        The metro's say which route's they are.
+        The metro's say which route's they are, and so do those of suburban
+        routes with tracks of their own.
       type: object
       required:
         - points

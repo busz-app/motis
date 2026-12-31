@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <numbers>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -173,7 +174,7 @@ void append(geo::polyline& line, auto const from, auto const to) {
 }
 
 api::BuszRailLine to_line(geo::polyline const& line) {
-  auto const x = to_polyline<6>(simplify(line));
+  auto const x = to_polyline<6>(line);
   auto out = api::BuszRailLine{};
   out.points_ = x.points_;
   out.precision_ = x.precision_;
@@ -236,14 +237,31 @@ struct ways {
 
 // One route's lines: its longest run whole, then of the others, longest
 // first, the stretches none before has. A run back the other way, or one
-// turning short, has none.
+// turning short, has none. Simplified leg by leg, so that two routes sharing
+// a stretch draw it alike.
+//
+// Stops of one name are one station here: some of the HÉV's have a platform
+// for each direction and no station over them, and the way back would be a
+// second line beside the first.
 std::vector<geo::polyline> route_lines(n::timetable const& tt,
                                        n::shapes_storage const* shapes,
                                        std::vector<run> runs) {
-  // Of two as long, the one with a shape, then the busier.
-  auto const rank = [](run const& r) {
-    return std::tuple{r.calls_.size(), r.pattern_->shape_trip_.has_value(),
-                      r.pattern_->trips_.size()};
+  auto by_name = std::map<std::string_view, n::location_idx_t>{};
+  for (auto& r : runs) {
+    for (auto& c : r.calls_) {
+      auto const name =
+          tt.get_default_translation(tt.locations_.names_[c.station_]);
+      c.station_ = by_name.emplace(name, c.station_).first->second;
+    }
+  }
+  // Of two as long, the one with a shape for more of its legs, then the
+  // busier. A shape nigiri can't tell the stops of apart is all in one leg.
+  auto const rank = [&](run const& r) {
+    auto shaped = 0U;
+    for (auto k = 0U; k + 1U < r.calls_.size(); ++k) {
+      shaped += shape_of_leg(shapes, r, k).empty() ? 0U : 1U;
+    }
+    return std::tuple{r.calls_.size(), shaped, r.pattern_->trips_.size()};
   };
   std::ranges::stable_sort(runs, std::greater<>{}, rank);
   auto const all = ways{tt, runs};
@@ -267,6 +285,7 @@ std::vector<geo::polyline> route_lines(n::timetable const& tt,
       if (leg.empty()) {
         leg = {tt.locations_.coordinates_[a], tt.locations_.coordinates_[b]};
       }
+      leg = simplify(leg);
       append(line, begin(leg), end(leg));
     }
     finish();
@@ -291,38 +310,63 @@ rail_network::rail_network(n::timetable const& tt,
     return tt.locations_.coordinates_[l];
   };
 
-  // --- Every train pattern's calls, and the metro's by route ---
+  auto const clasz_of = [&](pattern const& p) {
+    auto const t = tt.trip_transport_ranges_[p.trips_.front()].front().first;
+    return tt.route_clasz_[tt.transport_route_[t]];
+  };
+
+  // --- The feeds with trains other than suburban ones ---
+  auto railways = hash_set<n::source_idx_t>{};
+  for (auto const& p : ps.patterns_) {
+    if (p.trips_.empty()) {
+      continue;
+    }
+    if (auto const c = clasz_of(p); is_train(c) && c != n::clasz::kSuburban) {
+      railways.insert(p.src_);
+    }
+  }
+
+  // --- Every train pattern's calls, and by route the metro's and those of
+  // the suburban lines with a network of their own ---
+  using by_route =
+      std::map<std::pair<n::source_idx_t, n::route_id_idx_t>, std::vector<run>>;
   auto runs = std::vector<run>{};
-  auto metro = std::map<std::pair<n::source_idx_t, n::route_id_idx_t>,
-                        std::vector<run>>{};
+  auto metro = by_route{};
+  auto suburban = by_route{};
   for (auto const& p : ps.patterns_) {
     if (p.trips_.empty() || p.stops_.size() < 2U) {
       continue;
     }
-    auto const t = tt.trip_transport_ranges_[p.trips_.front()].front().first;
-    auto const c = tt.route_clasz_[tt.transport_route_[t]];
+    auto const c = clasz_of(p);
     if (!is_train(c) && c != n::clasz::kSubway) {
       continue;
     }
     if (auto r = to_run(tt, p); r.calls_.size() >= 2U) {
-      auto& list = is_train(c) ? runs : metro[{p.src_, p.route_}];
+      auto& list = c == n::clasz::kSubway      ? metro[{p.src_, p.route_}]
+                   : railways.contains(p.src_) ? runs
+                                               : suburban[{p.src_, p.route_}];
       list.push_back(std::move(r));
     }
   }
 
-  for (auto& [key, of_route] : metro) {
-    auto const [src, r] = key;
-    auto const& routes = tt.route_ids_[src];
-    for (auto const& x : route_lines(tt, shapes, std::move(of_route))) {
-      auto line = to_line(x);
-      line.routeId_ =
-          fmt::format("{}_{}", tags.get_tag(src), routes.ids_.get(r));
-      line.routeShortName_ = std::string{
-          tt.get_default_translation(routes.route_id_short_names_[r])};
-      line.routeColor_ = n::to_str(routes.route_id_colors_[r].color_);
-      metro_.push_back(std::move(line));
+  auto const add_routes = [&](by_route& routes_runs,
+                              std::vector<api::BuszRailLine>& out) {
+    for (auto& [key, of_route] : routes_runs) {
+      auto const [src, r] = key;
+      auto const& routes = tt.route_ids_[src];
+      for (auto const& x : route_lines(tt, shapes, std::move(of_route))) {
+        auto line = to_line(x);
+        line.routeId_ =
+            fmt::format("{}_{}", tags.get_tag(src), routes.ids_.get(r));
+        line.routeShortName_ = std::string{
+            tt.get_default_translation(routes.route_id_short_names_[r])};
+        line.routeColor_ = n::to_str(routes.route_id_colors_[r].color_);
+        out.push_back(std::move(line));
+      }
     }
-  }
+  };
+  add_routes(metro, metro_);
+  add_routes(suburban, lines_);
 
   // --- One leg a pair of stations, by the shape where any train has one ---
   auto legs = std::vector<leg>{};
@@ -388,7 +432,7 @@ rail_network::rail_network(n::timetable const& tt,
       }
       station = follow(next, station);
     }
-    lines_.push_back(to_line(line));
+    lines_.push_back(to_line(simplify(line)));
   };
   // From every end and junction first, then round what is left: loops.
   for (auto const& [station, list] : ends) {

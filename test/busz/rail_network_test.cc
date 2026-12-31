@@ -122,7 +122,9 @@ namespace {
 // The M1 with a shape, its way back without one and on other platforms, a
 // train turning short at Oktogon, a fast one past it, and one on to the
 // depot from there. The M2 shares the M1's stretch from Deák to Oktogon and
-// has no colour. A suburban train, which is no metro.
+// has no colour. Two suburban lines from Astoria to the depot's stop, one on
+// by the same track to Mexikói út, and back from the depot's other platform,
+// which no station joins to the first; no other train runs in the feed.
 constexpr auto const kMetro = R"(
 # agency.txt
 agency_id,agency_name,agency_url,agency_timezone
@@ -140,13 +142,15 @@ M,Mexikói út,47.5120,19.0800,1,
 M1,Mexikói út,47.5121,19.0800,0,M
 M2,Mexikói út,47.5119,19.0800,0,M
 G,Depot,47.5150,19.0600,0,
+G2,Depot,47.5152,19.0600,0,
 A,Astoria,47.4940,19.0600,0,
 
 # routes.txt
 route_id,agency_id,route_short_name,route_long_name,route_type,route_color
 5100,BKK,M1,,1,FFD800
 5200,BKK,M2,,1,
-H5,BKK,H5,,109,
+H8,BKK,H8,,109,ED6E86
+H9,BKK,H9,,109,
 
 # trips.txt
 route_id,service_id,trip_id,direction_id,shape_id
@@ -156,7 +160,9 @@ route_id,service_id,trip_id,direction_id,shape_id
 5100,X,A4,0,
 5100,X,A5,0,
 5200,X,B1,0,
-H5,X,C1,0,
+H8,X,C1,0,pink
+H8,X,C2,1,
+H9,X,E1,0,short
 
 # shapes.txt
 shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
@@ -164,6 +170,13 @@ yellow,47.4971,19.0540,1
 yellow,47.5030,19.0550,2
 yellow,47.5051,19.0630,3
 yellow,47.5121,19.0800,4
+pink,47.4940,19.0600,1
+pink,47.5000,19.0650,2
+pink,47.5150,19.0600,3
+pink,47.5120,19.0800,4
+short,47.4940,19.0600,1
+short,47.5000,19.0650,2
+short,47.5150,19.0600,3
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -185,6 +198,11 @@ B1,10:03:00,10:03:00,D1,2
 B1,10:08:00,10:08:00,O1,3
 C1,10:00:00,10:00:00,A,1
 C1,10:20:00,10:20:00,G,2
+C1,10:30:00,10:30:00,M1,3
+C2,11:00:00,11:00:00,G2,1
+C2,11:20:00,11:20:00,A,2
+E1,12:00:00,12:00:00,A,1
+E1,12:20:00,12:20:00,G,2
 
 # calendar_dates.txt
 service_id,date,exception_type
@@ -223,12 +241,21 @@ TEST(busz, metro_network) {
     return same(points) || same(reversed);
   };
 
-  // The railway: the suburban train alone, naming no route.
+  // The railway: the suburban lines alone, each by its shape and once, the
+  // stretch the two share in both.
   auto const railway = ep("/api/busz/rail-network");
-  ASSERT_EQ(1U, railway.size());
-  EXPECT_TRUE(is(railway[0], {{47.4940, 19.0600}, {47.5150, 19.0600}}));
-  auto const json = boost::json::value_from(railway[0]).as_object();
-  EXPECT_EQ(3U, json.size());  // points, precision and length
+  ASSERT_EQ(2U, railway.size());
+  EXPECT_EQ("bkk_H8", railway[0].routeId_);
+  EXPECT_EQ("H8", railway[0].routeShortName_);
+  EXPECT_EQ("ed6e86", railway[0].routeColor_);
+  EXPECT_TRUE(is(railway[0], {{47.4940, 19.0600},
+                              {47.5000, 19.0650},
+                              {47.5150, 19.0600},
+                              {47.5120, 19.0800}}));
+  EXPECT_EQ("bkk_H9", railway[1].routeId_);
+  EXPECT_FALSE(railway[1].routeColor_.has_value());
+  EXPECT_TRUE(is(railway[1],
+                 {{47.4940, 19.0600}, {47.5000, 19.0650}, {47.5150, 19.0600}}));
 
   auto const metro = ep("/api/busz/rail-network?modes=SUBWAY");
   ASSERT_EQ(3U, metro.size());
